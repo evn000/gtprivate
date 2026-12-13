@@ -1,3 +1,6 @@
+import { BlockFlags } from "../world/constants";
+import { getItem } from "./item-utils";
+
 const restrictedItems: ReadonlySet<number> = new Set([
   14440, 12334, 13034, 4958, 13808, 1138, 2488, 1398, 1468, 18,
   2142, 1228, 8016, 2140, 13788, 1024, 13358, 14728, 12142, 3308,
@@ -7,6 +10,14 @@ const restrictedItems: ReadonlySet<number> = new Set([
 ]);
 
 /** Whether an item is bound to its current owner and cannot be traded or dropped. */
+export function hasUntradeableFlag(flags: number): boolean {
+  return (flags & BlockFlags.UNTRADEABLE) !== 0;
+}
+
+export function isRestrictedItemWithFlags(itemId: number, flags: number): boolean {
+  return restrictedItems.has(itemId) || hasUntradeableFlag(flags);
+}
+
 export function isRestrictedItem(itemId: number): boolean {
-  return restrictedItems.has(itemId);
+  return isRestrictedItemWithFlags(itemId, getItem(itemId)?.flags ?? 0);
 }

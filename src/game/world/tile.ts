@@ -155,7 +155,11 @@ export class Tile {
       }
     }
 
-    this.applyDamage(player, PUNCH_DAMAGE);
+    const modifiedPunchDamage = player.characterStats?.punchDamage;
+    const punchDamage = Number.isFinite(modifiedPunchDamage)
+      ? Math.max(1, Math.trunc(modifiedPunchDamage!))
+      : PUNCH_DAMAGE;
+    this.applyDamage(player, punchDamage);
 
     if ((this.data.damage ?? 0) >= (itemMeta.breakHits ?? 1)) {
       await this.onDestroy(player);

@@ -1474,7 +1474,7 @@
   },
   {
     "id": 156,
-    "name": "Skyfire Wings",
+    "name": "Fairy Wings",
     "recipe": {
       "splice": [
         199,
@@ -1482,11 +1482,11 @@
       ]
     },
     "func": {
-      "add": "Wear these wings to bring a flash of sky-blue color to your look.",
+      "add": "You can jump in mid-air! It's like flying, but less.",
       "rem": "Gravity - it's the law."
     },
-    "chi": "water",
-    "desc": "A custom cyan feathered wing design for GrowServer.",
+    "chi": "",
+    "desc": "With a pair of wings, you can double-jump!",
     "playMods": [
       "Double Jump",
       "Double Jump"

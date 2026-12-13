@@ -1,5 +1,6 @@
 import { CHARACTER_STATE } from "../../constants";
 import { Collection } from "../../utils/collection";
+import { getItemInfo } from "../item/item-wiki";
 import {
   XENO_B_DOUBLE_JUMP,
   XENO_B_HIGH_JUMP,
@@ -45,6 +46,10 @@ export interface PlayModDef {
   punchPower?: number;
   /** Added to the base block damage per punch. */
   punchDamage?: number;
+  /** Added to the base swimming speed. */
+  waterSpeed?: number;
+  /** Marked when this mod is resolved from the item wiki metadata. */
+  wikiWearable?: boolean;
   /** Punch effect id. */
   punchType?: number;
   buildRange?: number;
@@ -98,9 +103,18 @@ items: [
   13840, 14218, 14506, 14566, 14756, 15196, 15392, 16002
 ],
   }),
-  mod({ id: "the_one_ring", name: "The One Ring", displayItem: 1904, addMessage: "No one will take your precious!", removeMessage: "I guess someone took your precious.", charState: CHARACTER_STATE.IS_INVISIBLE, items: [1904] }),
+  mod({ id: "the_one_ring", name: "The One Ring", displayItem: 1904, addMessage: "No one will take your precious!", removeMessage: "I guess someone took your precious.", charState: CHARACTER_STATE.IS_INVISIBLE, punchDamage: 2, items: [1904] }),
   mod({ id: "legendary", name: "Legendary!", displayItem: 1782, addMessage: "You should be very very nice to your pet.", removeMessage: "You feel lonely.", punchPower: 300, punchDamage: 4, punchType: 21, items: [1782] }),
   mod({ id: "speedy", name: "Speedy", displayItem: 496, addMessage: "You can move faster!", removeMessage: "You are slow again.", speed: 60, items: [496, 1822, 1940] }),
+  mod({ id: "rayman_fist", name: "Rayman's Fist", displayItem: 5480, addMessage: "Your punch reaches farther and hits an area!", removeMessage: "Your punch returns to normal.", punchRange: 64, items: [5480] }),
+  mod({ id: "wiki_punch_damage", name: "Punch Damage", displayItem: 1874, addMessage: "Your punches hit harder!", removeMessage: "Your punches return to normal.", punchDamage: 2, wikiWearable: true }),
+  mod({ id: "wiki_punch_power", name: "Punch Power", displayItem: 1874, addMessage: "Your punches have more force!", removeMessage: "Your punch force returns to normal.", punchPower: 100, wikiWearable: true }),
+  mod({ id: "wiki_punch_range", name: "Punch Range", displayItem: 1804, addMessage: "Your punch reaches farther!", removeMessage: "Your punch range returns to normal.", punchRange: 32, wikiWearable: true }),
+  mod({ id: "wiki_slow_fall", name: "Slow Fall", displayItem: 1876, addMessage: "You fall more slowly.", removeMessage: "Your fall speed returns to normal.", gravity: 700, wikiWearable: true }),
+  mod({ id: "wiki_low_gravity", name: "Low Gravity", displayItem: 1146, addMessage: "Gravity is reduced.", removeMessage: "Gravity returns to normal.", gravity: 700, wikiWearable: true }),
+  mod({ id: "wiki_high_jump", name: "High Jump", displayItem: 506, addMessage: "You can jump higher!", removeMessage: "Your jump returns to normal.", gravity: 800, wikiWearable: true }),
+  mod({ id: "wiki_heavy", name: "Heavy", displayItem: 250, addMessage: "You feel heavier.", removeMessage: "You feel lighter.", gravity: 1200, wikiWearable: true }),
+  mod({ id: "wiki_speedy_in_water", name: "Speedy in Water", displayItem: 288, addMessage: "You move faster in water!", removeMessage: "Your swimming speed returns to normal.", waterSpeed: 100, wikiWearable: true }),
   mod({ id: "carrying_a_torch", name: "Carrying a Torch", displayItem: 3578, addMessage: "I'm attacking the darkness!", removeMessage: "My torch went out.", items: [3578] }),
   mod({ id: "energized_horn", name: "Energized Horn", displayItem: 4746, addMessage: "You shoot lightning from your horn(s)!", removeMessage: "Tired of tooting your own horn?", punchType: 75, buildRange: 1, items: [4746, 4748, 4750] }),
   mod({ id: "fire_hose", name: "Fire Hose", displayItem: 3066, addMessage: "Where does the water come from?", removeMessage: "Guess you finally ran out of water.", punchType: 57, punchRange: 1, punchPower: 300, items: [3066] }),
@@ -168,6 +182,34 @@ items: [
 export const WEARABLE_MODS: Collection<number, PlayModDef> = new Collection();
 for (const def of PLAY_MODS.values()) {
   for (const itemId of def.items) WEARABLE_MODS.set(itemId, def);
+}
+
+const WIKI_PLAY_MOD_IDS = new Map<string, string>([
+  ["double jump", "double_jump"],
+  ["speedy", "speedy"],
+  ["punch damage", "wiki_punch_damage"],
+  ["punch power", "wiki_punch_power"],
+  ["punch range", "wiki_punch_range"],
+  ["enhanced digging", "wiki_punch_damage"],
+  ["slow fall", "wiki_slow_fall"],
+  ["low gravity", "wiki_low_gravity"],
+  ["high jump", "wiki_high_jump"],
+  ["heavy", "wiki_heavy"],
+  ["speedy in water", "wiki_speedy_in_water"],
+]);
+
+/** Resolves only recognized, server-supported item wiki effects. */
+export function getWearableModIds(itemId: number): string[] {
+  const modIds = new Set<string>();
+  const staticMod = WEARABLE_MODS.get(itemId);
+  if (staticMod) modIds.add(staticMod.id);
+
+  for (const name of getItemInfo(itemId)?.playMods ?? []) {
+    const normalized = name.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+    const modId = WIKI_PLAY_MOD_IDS.get(normalized);
+    if (modId) modIds.add(modId);
+  }
+  return [...modIds];
 }
 
 /** A mod currently applied to a player. */
@@ -240,6 +282,7 @@ export function computeStats(active: Iterable<ActivePlayMod>): CharacterStats {
     stats.speed += def.speed ?? 0;
     stats.punchPower += def.punchPower ?? 0;
     stats.punchDamage += def.punchDamage ?? 0;
+    stats.waterSpeed += def.waterSpeed ?? 0;
     stats.buildRange += def.buildRange ?? 0;
     stats.punchRange += def.punchRange ?? 0;
 

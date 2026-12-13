@@ -7,8 +7,6 @@ import caddyfileDev from "./caddy/Caddyfile.dev" with { type: "text" };
 import caddyfile from "./caddy/Caddyfile" with { type: "text" };
 import bannerConf from "./custom-items/growserver/interface/banner/conf.toml" with { type: "text" };
 import bannerPngPath from "./custom-items/growserver/interface/banner/banner.png";
-import skyfireWingsConf from "./custom-items/growserver/clothing/conf.toml" with { type: "text" };
-import skyfireWingsPngPath from "./custom-items/growserver/clothing/skyfire-wings.png";
 import storeCatalogText from "./store/store.txt" with { type: "text" };
 import { logger } from "../utils/logger";
 
@@ -46,14 +44,6 @@ export const EMBEDDED_CUSTOM_ITEMS: EmbeddedCustomItemFile[] = [
   {
     relativePath: "growserver/interface/banner/banner.png",
     content: () => Bun.file(bannerPngPath).bytes(),
-  },
-  {
-    relativePath: "growserver/clothing/conf.toml",
-    content: skyfireWingsConf,
-  },
-  {
-    relativePath: "growserver/clothing/skyfire-wings.png",
-    content: () => Bun.file(skyfireWingsPngPath).bytes(),
   },
 ];
 

@@ -1,6 +1,6 @@
 import { Collection } from "../../utils/collection";
 import type { Player } from "./index";
-import { BASE_STATS, computeStats, formatDuration, PLAY_MODS, WEARABLE_MODS, type ActivePlayMod, type CharacterStats, type PlayModDef } from "./play-mods";
+import { BASE_STATS, computeStats, formatDuration, getWearableModIds, PLAY_MODS, type ActivePlayMod, type CharacterStats, type PlayModDef } from "./play-mods";
 
 /**
  * The play mods applied to one player: wearable mods follow the worn
@@ -73,14 +73,13 @@ export class PlayModController {
     const wanted = new Set<string>();
     for (const itemId of Object.values(this.player.inventory.clothes)) {
       if (!itemId) continue;
-      const def = WEARABLE_MODS.get(itemId);
-      if (def) wanted.add(def.id);
+      for (const modId of getWearableModIds(itemId)) wanted.add(modId);
     }
 
     let changed = false;
     for (const entry of [...this.active.values()]) {
       const def = PLAY_MODS.get(entry.id);
-      if (!def || entry.expiresAt !== 0 || def.items.length === 0 || wanted.has(entry.id)) continue;
+      if (!def || entry.expiresAt !== 0 || (def.items.length === 0 && !def.wikiWearable) || wanted.has(entry.id)) continue;
       if (announce) this.remove(entry.id);
       else this.active.delete(entry.id);
       changed = true;

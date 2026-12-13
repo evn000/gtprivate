@@ -55,34 +55,15 @@ function State(player: Player, tank: GameUpdatePacket, world: World): void {
   }
 }
 
-/**
- * Rayman's Fist punches two more tiles beyond the one hit, continuing in the
- * punch direction: sideways when the target is on the player's row, up or
- * down when it is on the player's column, diagonally otherwise.
- */
+/** Rayman's Fist punches every occupied tile in a 3-by-3 area around the target. */
 async function raymanPunch(player: Player, world: World, data: GameUpdatePacket["data"]): Promise<void> {
-  const playerTileX = Math.floor(data.posX / 32);
-  const playerTileY = Math.floor(data.posY / 32);
-  const facing = player.state.rotatedLeft ? -1 : 1;
-  const vertical = data.tileY < playerTileY ? -1 : 1;
-
-  let dx: number;
-  let dy: number;
-  if (data.tileY === playerTileY) {
-    dx = facing;
-    dy = 0;
-  } else if (data.tileX === playerTileX) {
-    dx = 0;
-    dy = vertical;
-  } else {
-    dx = facing;
-    dy = vertical;
-  }
-
-  for (let step = 1; step <= 2; step++) {
-    const block = world.getTileAt(data.tileX + dx * step, data.tileY + dy * step);
-    if (!block || (block.fg === 0 && block.bg === 0)) continue;
-    await tileFrom(world, block).onPunch(player);
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const block = world.getTileAt(data.tileX + dx, data.tileY + dy);
+      if (!block || (block.fg === 0 && block.bg === 0)) continue;
+      await tileFrom(world, block).onPunch(player);
+    }
   }
 }
 

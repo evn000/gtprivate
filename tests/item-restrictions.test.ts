@@ -1,5 +1,8 @@
 import { expect, test } from "bun:test";
-import { isRestrictedItem } from "../src/game/item/item-restrictions";
+import { hasUntradeableFlag, isRestrictedItem, isRestrictedItemWithFlags } from "../src/game/item/item-restrictions";
+import { loadItemsWiki } from "../src/game/item/item-wiki";
+import { getWearableModIds, computeStats } from "../src/game/player/play-mods";
+import { BlockFlags } from "../src/game/world/constants";
 import { dialogs } from "../src/game/network/dialog-handler";
 import "../src/game/network/item-dialogs";
 import type { Player } from "../src/game/player";
@@ -12,6 +15,26 @@ const restrictedIds = [
   9698, 1926, 1922, 1924, 1930, 4396, 7626, 1466, 2138, 11408,
   32, 1932,
 ];
+
+test("the Untradable item flag is recognized for any item id", () => {
+  expect(hasUntradeableFlag(BlockFlags.UNTRADEABLE)).toBe(true);
+  expect(hasUntradeableFlag(BlockFlags.UNTRADEABLE | BlockFlags.DROPLESS)).toBe(true);
+  expect(hasUntradeableFlag(BlockFlags.DROPLESS)).toBe(false);
+  expect(isRestrictedItemWithFlags(9999, BlockFlags.UNTRADEABLE)).toBe(true);
+  expect(isRestrictedItemWithFlags(9999, BlockFlags.DROPLESS)).toBe(false);
+});
+
+test("recognized wiki effects are applied to worn items", async () => {
+  await loadItemsWiki();
+  const goldenPickaxeMods = getWearableModIds(1438);
+  expect(goldenPickaxeMods).toContain("wiki_punch_damage");
+  const stats = computeStats(goldenPickaxeMods.map((id) => ({ id, expiresAt: 0 })));
+  expect(stats.punchDamage).toBe(8);
+
+  const forceRingMods = getWearableModIds(1874);
+  expect(forceRingMods).toContain("wiki_punch_damage");
+  expect(forceRingMods).toContain("wiki_punch_power");
+});
 
 test("all listed items reject forged drop requests without losing inventory", async () => {
   const messages: string[] = [];
