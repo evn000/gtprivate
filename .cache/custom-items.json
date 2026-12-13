@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "items": [
+    {
+      "id": 8900,
+      "targetPath": "growserver/interface/banner.rttex",
+      "hash": 3419538942,
+      "targetField": "extraFile"
+    }
+  ]
+}

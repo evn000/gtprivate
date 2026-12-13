@@ -1,0 +1,268 @@
+# GrowServer Player Tribute Configuration
+# This file manages the four tabs shown in the in-game Player Tribute screen.
+# You can easily edit player lists, custom messages, and monthly champions here.
+# GrowServer compiles this configuration into player-tribute.dat binary format.
+
+[epic_players]
+# Tab 1: Hall of Fame / Epic Players (separated by semicolons in-game)
+# Add, remove, or reorder player names in this array.
+players = [
+  "Zraei",
+  "Danieldd",
+  "SLaminator",
+  "TK69",
+  "JackBowe",
+  "bllade",
+  "Noodle",
+  "SaeedRu",
+  "erwinher",
+  "Crabbitz",
+  "sSpark",
+  "Pinuski",
+  "Climper",
+  "Loki",
+  "OmriTheBest",
+  "FrEAkR",
+  "ChiggaLam",
+  "Occean",
+  "Lantern",
+  "Growmoji",
+  "Links",
+  "chat",
+  "uzxi",
+  "14DEViL",
+  "NewWool",
+  "Kuwii",
+  "Me11e",
+  "Muni",
+  "swiftpie",
+  "Spiezels",
+  "Xenoso",
+]
+
+[special_tribute]
+# Tab 2: Special Tribute / Mentors / Grow4Good
+# Custom message or congratulations banner displayed on the second tab.
+message = "No players are this amazing yet! Could you be the first?"
+
+[yearly_honorees]
+# Tab 3: Yearly Honorees / Annual Contributors
+# Grouped by year. GrowServer automatically generates the yellow year headers and proper spacing.
+"2026" = ["a20kaFan", "Emo", "GhostAroundYou", "Spy", "Nestle", "sermonic", "Lilyciana", "iPlayfuls", "Lantern", "sSkullie", "SharkOwl", "PTDU", "READex", "HeroPlaya", "Vanguard", "NewWool", "i72", "Disaster", "RBAYS", "iCZE"]
+"2025" = ["JackBowe", "ashuex", "Disenchantment", "idontcaredude", "StamfordRaffles", "yFire", "VoidSg", "Shaex", "Prestigeset", "Nah", "One", "brokibear", "SuperSemOK", "DDatG", "swiftpie", "Assistor", "slayer7"]
+"2024" = ["Castor", "Koreano", "Krustie", "Genji", "Discover", "Salt", "Pinuski", "Polleroo", "ImLOT", "TheProphecy", "JackBowe", "ItsBeefy", "Spiezels", "AnimeLords"]
+"2023" = ["Snake", "EmoFate", "Who", "JackBowe", "uzxi", "Rumors", "PrideChan", "SAYGI", "Voleee"]
+"2022" = ["Awanight", "bontra", "JackBowe", "Creano", "emo", "Sea", "Durains", "GTKenneth", "GDPking"]
+
+# Tab 4: Monthly Champions / Ranked Podium Winners
+# Each block represents the 1st, 2nd, and 3rd place winners for a specific month.
+
+[[monthly_champions]]
+year = 2026
+month = "Aug"
+first = "Mutanist"
+second = "PotaSG"
+third = "DaveMustang"
+
+[[monthly_champions]]
+year = 2026
+month = "Jul"
+first = "dinrah"
+second = "Haspal"
+third = "JuLim"
+
+[[monthly_champions]]
+year = 2026
+month = "Jun"
+first = "yunmori"
+second = "Baddie"
+third = "Leyendas"
+
+[[monthly_champions]]
+year = 2026
+month = "May"
+first = "JuLim"
+second = "Wamzi"
+third = "Drovan"
+
+[[monthly_champions]]
+year = 2026
+month = "Apr"
+first = "Gaxy"
+second = "dinrah"
+third = "Loor"
+
+[[monthly_champions]]
+year = 2026
+month = "Mar"
+first = "Emo"
+second = "SupCard"
+third = "Provenances"
+
+[[monthly_champions]]
+year = 2026
+month = "Feb"
+first = "Spiezels"
+second = "MejiroDober"
+third = "BonaOBrien"
+
+[[monthly_champions]]
+year = 2026
+month = "Jan"
+first = "uzxi"
+second = "solerist"
+third = "Amadeaus"
+
+[[monthly_champions]]
+year = 2025
+month = "Dec"
+first = "JONDAZZ"
+second = "Vinlio"
+third = "Dwmir"
+
+[[monthly_champions]]
+year = 2025
+month = "Nov"
+first = "SWoPiX"
+second = "Tengzs"
+third = "Wuke"
+
+[[monthly_champions]]
+year = 2025
+month = "Oct"
+first = "Emo"
+second = "Castor"
+third = "ismet"
+
+[[monthly_champions]]
+year = 2025
+month = "Sept"
+first = "RAJAMANIA"
+second = "LucaZo"
+third = "Tengzs"
+
+[[monthly_champions]]
+year = 2025
+month = "Aug"
+first = "7isn"
+second = "KylerPC"
+third = "AkioSensei"
+
+[[monthly_champions]]
+year = 2025
+month = "Jul"
+first = "Castor"
+second = "YiWai"
+third = "ihave99999aura"
+
+[[monthly_champions]]
+year = 2025
+month = "Jun"
+first = "StamfordRaffles"
+second = "Spiezels"
+third = "Castor"
+
+[[monthly_champions]]
+year = 2025
+month = "May"
+first = "LastFamous"
+second = ""
+third = "iFlySolo"
+
+[[monthly_champions]]
+year = 2025
+month = "Apr"
+first = "couldvedonebetter"
+second = "iFlySolo"
+third = "CizF"
+
+[[monthly_champions]]
+year = 2025
+month = "Mar"
+first = "woyren"
+second = "Purringg"
+third = "shinyii"
+
+[[monthly_champions]]
+year = 2025
+month = "Feb"
+first = "uzxi"
+second = "GhostAroundYou"
+third = "NIGHTBABA"
+
+[[monthly_champions]]
+year = 2025
+month = "Jan"
+first = "Bontra"
+second = "Haspal"
+third = "Jumrahs"
+
+[[monthly_champions]]
+year = 2024
+month = "Dec"
+first = "Bontra"
+second = "Atoms"
+third = "kuwii"
+
+[[monthly_champions]]
+year = 2024
+month = "Nov"
+first = "uzxi"
+second = "Bontra"
+third = "HeroPlaya"
+
+[[monthly_champions]]
+year = 2024
+month = "Oct"
+first = "Bontra"
+second = "SWoPiX"
+third = "666Twoxy666"
+
+[[monthly_champions]]
+year = 2024
+month = "Sep"
+first = "Bontra"
+second = ""
+third = ""
+
+[[monthly_champions]]
+year = 2024
+month = "Aug"
+first = "Bontra"
+second = ""
+third = "Yerfdoq"
+
+[[monthly_champions]]
+year = 2024
+month = "Jul"
+first = "Bontra"
+second = "Cool010"
+third = "xattygts"
+
+[[monthly_champions]]
+year = 2024
+month = "Jun"
+first = ""
+second = "14DEViL"
+third = "Maekol"
+
+[[monthly_champions]]
+year = 2024
+month = "May"
+first = "bontra"
+second = ""
+third = "Konetzy"
+
+[[monthly_champions]]
+year = 2024
+month = "Apr"
+first = "Creano"
+second = ""
+third = ""
+
+[[monthly_champions]]
+year = 2024
+month = "Mar"
+first = "bontra"
+second = ""
+third = ""

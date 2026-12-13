@@ -1,0 +1,10 @@
+GrowServer - Windows x64
+
+Extract the entire ZIP, then double-click Start Server.bat.
+No Bun installation is required. The first run creates configuration, TLS certificates and a new database.
+
+For local development with the included Caddy reverse proxy, use Start Local with Caddy.bat instead. Local HTTPS and client connection setup may require administrator permissions and host/domain configuration. Default settings bind the game address to 127.0.0.1; adjust configs/server.toml for your network as appropriate.
+
+If upgrading an existing server, back up and preserve its data and configs folders. Do not overwrite your existing data with a fresh database. Never share your private TLS keys.
+
+This Windows executable is cross-compiled and has not been tested on Windows. The equivalent Linux executable completed first-run setup and started the game server. Source code and cached assets are included.

@@ -1,0 +1,25 @@
+# GrowServer Configuration File
+
+[server]
+  # Public server address (IP or domain). In development, 127.0.0.1 is used automatically. Or use 0.0.0.0 to listen on all network interfaces.
+  host = "127.0.0.1"
+
+  # Domain for the login server.
+  login_domain = "login.growserver.test"
+
+
+[game]
+  # Multi-server port listeners (e.g. 17091, 17092)
+  server_ports = [17091]
+
+  # When switching server on sub-server, it will using this IP as using 0.0.0.0 will not work. or you could use local ip 192.168.x.x that obtained from ipconfig.
+  switch_sub_server_ip = "127.0.0.1"
+
+  # Default CDN Server, serves static content for the game. And also as a fallback server if the cdn_server is not available.
+  default_cdn_server = "growserver-cache.netlify.app"
+
+  # Custom CDN Server, host your custom static content for the game. If some file doesnt exist, the default_cdn_server will be used as a fallback.
+  cdn_server = "cdn.growserver.test"
+
+  # Where it stores the CDN server content.
+  cdn_server_path = "growtopia/"
