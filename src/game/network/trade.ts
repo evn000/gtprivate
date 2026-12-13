@@ -23,8 +23,8 @@ const sessions = new WeakMap<Player, Trade>();
 const requests = new WeakMap<Player, { from: Player; id: string; expires: number; senderEpoch: number; recipientEpoch: number }>();
 const departures = new WeakMap<Player, number>();
 
-function isTradeable(id: number): boolean {
-  return id === ITEM_ID.WORLD_KEY || !isRestrictedItem(id);
+function isTradeable(id: number, player: Player): boolean {
+  return id === ITEM_ID.WORLD_KEY || player.isDeveloper || !isRestrictedItem(id);
 }
 
 function offerName(offer: Offer): string {
@@ -86,7 +86,7 @@ function show(trade: Trade, onlyPlayer?: Player): void {
       dialog.addButton("back", "Back to trade");
     } else if (trade.views[index] === "inventory") {
       const worldKeyName = getWorldKeyName(player.playerId);
-      const items = [...player.inventory.items].filter(([id, amount]) => amount > 0 && isTradeable(id) && !!getItem(id) && !player.inventory.isEquipped(id) && (id !== ITEM_ID.WORLD_KEY || worldKeyName !== null));
+      const items = [...player.inventory.items].filter(([id, amount]) => amount > 0 && isTradeable(id, player) && !!getItem(id) && !player.inventory.isEquipped(id) && (id !== ITEM_ID.WORLD_KEY || worldKeyName !== null));
       const lastPage = Math.max(0, Math.ceil(items.length / ITEMS_PER_PAGE) - 1);
       const page = Math.min(trade.pages[index]!, lastPage);
       trade.pages[index] = page;
@@ -161,7 +161,7 @@ function resultingInventory(player: Player, outgoing: Offer[], incoming: Offer[]
   const copy = new PlayerInventory();
   if (!copy.load(player.inventory.toBuffer())) return null;
   for (const offer of outgoing) {
-    if (!getItem(offer.id) || !isTradeable(offer.id) || copy.isEquipped(offer.id) || copy.getAmount(offer.id) < offer.amount) return null;
+    if (!getItem(offer.id) || !isTradeable(offer.id, player) || copy.isEquipped(offer.id) || copy.getAmount(offer.id) < offer.amount) return null;
     if (offer.id === ITEM_ID.WORLD_KEY && (offer.amount !== 1 || !offer.worldName)) return null;
     if (copy.removeItem(offer.id, offer.amount) !== offer.amount) return null;
   }
@@ -289,7 +289,7 @@ registerDialog("player_trade", async (player, action) => {
     const alreadyOffered = trade.offers[index]!.some((offer) => offer.id === id);
     const currentOffer = trade.offers[index]!.find((offer) => offer.id === id);
     const worldName = id === ITEM_ID.WORLD_KEY ? getWorldKeyName(player.playerId) : null;
-    if (!alreadyOffered && (!getItem(id) || !isTradeable(id) || player.inventory.getAmount(id) < 1 || player.inventory.isEquipped(id) || (id === ITEM_ID.WORLD_KEY && (!worldName || player.inventory.getAmount(id) !== 1)))) {
+    if (!alreadyOffered && (!getItem(id) || !isTradeable(id, player) || player.inventory.getAmount(id) < 1 || player.inventory.isEquipped(id) || (id === ITEM_ID.WORLD_KEY && (!worldName || player.inventory.getAmount(id) !== 1)))) {
       player.variants.sendOnConsoleMessage("`4You cannot offer that item. Unequip it first and check your World Key.``");
       return show(trade, player);
     }
@@ -322,7 +322,7 @@ registerDialog("player_trade", async (player, action) => {
       const rawAmount = button === "set_one" ? "1" : button === "set_max" ? String(Math.min(player.inventory.getAmount(id), 200)) : action.get("amount");
       const amount = Number(rawAmount);
       const worldName = id === ITEM_ID.WORLD_KEY ? trade.selectedWorldNames[index] : undefined;
-      if (!/^\d{1,3}$/.test(rawAmount) || !getItem(id) || !isTradeable(id) || amount < 1 || amount > 200 || (id === ITEM_ID.WORLD_KEY && (amount !== 1 || !worldName || getWorldKeyName(player.playerId) !== worldName)) || player.inventory.getAmount(id) < amount || player.inventory.isEquipped(id) || (position < 0 && offers.length >= MAX_OFFERS)) {
+      if (!/^\d{1,3}$/.test(rawAmount) || !getItem(id) || !isTradeable(id, player) || amount < 1 || amount > 200 || (id === ITEM_ID.WORLD_KEY && (amount !== 1 || !worldName || getWorldKeyName(player.playerId) !== worldName)) || player.inventory.getAmount(id) < amount || player.inventory.isEquipped(id) || (position < 0 && offers.length >= MAX_OFFERS)) {
         player.variants.sendOnConsoleMessage("`4You cannot offer that item or amount. Unequip it first.``");
         return show(trade, player);
       }
