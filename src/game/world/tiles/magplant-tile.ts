@@ -2,11 +2,11 @@ import type { ItemDefinition } from "grow-items";
 import { DialogBuilder } from "../../../utils/dialog-builder";
 import type { ExtendBuffer } from "../../../utils/extend-buffer";
 import { getItem } from "../../item/item-utils";
-import { isRestrictedItem } from "../../item/item-restrictions";
+import { isRestrictedItemForPlayer } from "../../item/item-restrictions";
 import { registerDialog, tileFromDialog } from "../../network/dialog-handler";
 import type { Player } from "../../player";
 import { MAX_ITEM_STACK } from "../../player/inventory";
-import { ActionTypes, BlockFlags, ITEM_ID, TileExtraTypes, TileFlags } from "../constants";
+import { ActionTypes, ITEM_ID, TileExtraTypes, TileFlags } from "../constants";
 import { bindMagplantRemote, canManageMagplant, canUseMagplantRemote, getSuckerCapacity, invalidateMagplantRemotes, isMagplantPlantable, isSuckerBlock } from "../magplant";
 import { Tile } from "../tile";
 
@@ -168,7 +168,7 @@ async function handleSuckerDialog(player: Player, action: any): Promise<void> {
     const id = Number(raw);
     const item = getItem(id);
     if (s.count > 0 || !item || id <= 0 || id === ITEM_ID.FIST || id === ITEM_ID.WRENCH || id === ITEM_ID.GEMS
-      || id === ITEM_ID.MAGPLANT_REMOTE || item.rarity === 999 || ((item.flags ?? 0) & BlockFlags.UNTRADEABLE) || isRestrictedItem(id)
+      || id === ITEM_ID.MAGPLANT_REMOTE || item.rarity === 999 || isRestrictedItemForPlayer(id, player)
       || !player.inventory.hasItem(id)) return;
 
     // Gaia's Beacon stores seeds only; Unstable Tesseract stores non-seeds only
@@ -234,7 +234,7 @@ for (const adding of [true, false]) registerDialog(adding ? "itemaddedtosucker" 
   if (action.get("buttonClicked") === "Close" || action.get("buttonClicked") === "Cancel") return;
   const tile = new MagplantTile(target.world, target.block);
   const s = tile.storage;
-  if (!s.itemId || s.itemId === ITEM_ID.GEMS || (adding && isRestrictedItem(s.itemId)) || action.get("storageitem") !== String(s.itemId) || action.get("machine") !== s.instanceId) return;
+  if (!s.itemId || s.itemId === ITEM_ID.GEMS || (adding && isRestrictedItemForPlayer(s.itemId, player)) || action.get("storageitem") !== String(s.itemId) || action.get("machine") !== s.instanceId) return;
   const raw = action.get(adding ? "itemtoadd" : "itemtoremove");
   if (!/^\d+$/.test(raw)) return;
   const requested = Number(raw);

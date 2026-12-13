@@ -1,5 +1,5 @@
 import { getItem } from "../item/item-utils";
-import { isRestrictedItem } from "../item/item-restrictions";
+import { isRestrictedItemForPlayer } from "../item/item-restrictions";
 import { CADUCEUS_ID } from "../quests/constants";
 import type { Player } from "../player";
 import { ActionTypes, ITEM_ID } from "../world/constants";
@@ -22,7 +22,7 @@ registerDialog("gazzette_end", () => {});
 registerDialog("drop_end", (player, action) => {
   const itemId = action.getInt("itemID", 0, 0);
   if (itemId === CADUCEUS_ID) return player.sendTextBubble("Caduceus cannot be dropped.");
-  if (isRestrictedItem(itemId)) return player.sendTextBubble("This item cannot be dropped.");
+  if (isRestrictedItemForPlayer(itemId, player)) return player.sendTextBubble("This item cannot be dropped.");
   const count = parseCount(player, action.get("drop_count"));
   if (count === null) return;
 

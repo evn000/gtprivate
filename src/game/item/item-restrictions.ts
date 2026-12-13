@@ -1,4 +1,5 @@
 import { BlockFlags } from "../world/constants";
+import type { Player } from "../player";
 import { getItem } from "./item-utils";
 
 const restrictedItems: ReadonlySet<number> = new Set([
@@ -20,4 +21,9 @@ export function isRestrictedItemWithFlags(itemId: number, flags: number): boolea
 
 export function isRestrictedItem(itemId: number): boolean {
   return isRestrictedItemWithFlags(itemId, getItem(itemId)?.flags ?? 0);
+}
+
+/** Whether a restriction applies to this player; developers may handle bound items. */
+export function isRestrictedItemForPlayer(itemId: number, player: Pick<Player, "isDeveloper">): boolean {
+  return !player.isDeveloper && isRestrictedItem(itemId);
 }

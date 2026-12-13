@@ -1,12 +1,12 @@
 import type { TextParser } from "../../../utils/text-parser";
 import { registerDialog, tileFromDialog } from "../../network/dialog-handler";
 import { getItem } from "../../item/item-utils";
-import { isRestrictedItem } from "../../item/item-restrictions";
+import { isRestrictedItemForPlayer } from "../../item/item-restrictions";
 import type { Player } from "../../player";
 import { MAX_ITEM_STACK } from "../../player/inventory";
 import type { World } from "../world";
 import type { Vending } from "../types";
-import { ActionTypes, BlockFlags, ITEM_ID } from "../constants";
+import { ActionTypes, ITEM_ID } from "../constants";
 import { BLUE_GEM_LOCK_VALUE, countWorldLocks, DIAMOND_LOCK_VALUE, VendingTile } from "./vending-tile";
 
 /** Highest price (in world locks or items) the owner may set. */
@@ -55,7 +55,7 @@ function stock(player: Player, world: World, tile: VendingTile, itemId: number):
     tell(player, "No no no.");
     return false;
   }
-  if ((item.flags ?? 0) & BlockFlags.UNTRADEABLE || isRestrictedItem(itemId) || itemId === tile.data.fg) {
+  if (isRestrictedItemForPlayer(itemId, player) || itemId === tile.data.fg) {
     tell(player, `Can't put that in a ${itemName(tile.data.fg)}.`);
     return false;
   }
@@ -71,7 +71,7 @@ function stock(player: Player, world: World, tile: VendingTile, itemId: number):
 
 function addStock(player: Player, tile: VendingTile): boolean {
   const v = tile.vending;
-  if (v.itemId === 0 || isRestrictedItem(v.itemId)) return false;
+  if (v.itemId === 0 || isRestrictedItemForPlayer(v.itemId, player)) return false;
 
   const have = player.inventory.getAmount(v.itemId);
   if (have <= 0) return false;
@@ -246,7 +246,7 @@ function buy(player: Player, world: World, tile: VendingTile, action: TextParser
   const v: Vending = tile.vending;
   if (!action.contains("buycount")) return false;
   if (v.itemId === 0 || v.price === 0) return false;
-  if (isRestrictedItem(v.itemId)) {
+  if (isRestrictedItemForPlayer(v.itemId, player)) {
     tell(player, "This item cannot be traded.");
     return false;
   }

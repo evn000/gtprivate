@@ -9,7 +9,7 @@ import { PlayerDB } from "../../database/services/player-db";
 import { GameUpdatePacket } from "../packets/game-packet";
 import { int32, Variant } from "../packets/variants";
 import { getItem } from "../item/item-utils";
-import { isRestrictedItem } from "../item/item-restrictions";
+import { isRestrictedItemForPlayer } from "../item/item-restrictions";
 import type { Player } from "../player";
 import { serverManager } from "../server/server-manager";
 import { tileFrom } from "./tiles";
@@ -523,7 +523,7 @@ export class World {
   }
 
   public drop(player: Player, x: number, y: number, id: number, amount: number, { tree, noSimilar, origin }: DropOptions = {}): void {
-    if (isRestrictedItem(id)) return;
+    if (isRestrictedItemForPlayer(id, player)) return;
     if (origin === "block" || origin === "harvest") amount = collectMagplantDrop(this, id, amount, { x, y });
     if (amount <= 0) return;
     const tank = GameUpdatePacket.create({

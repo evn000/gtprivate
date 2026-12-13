@@ -3,7 +3,7 @@ import type { ExtendBuffer } from "../../../utils/extend-buffer";
 import { DialogBuilder } from "../../../utils/dialog-builder";
 import { registerDialog, tileFromDialog } from "../../network/dialog-handler";
 import { getItem } from "../../item/item-utils";
-import { isRestrictedItem } from "../../item/item-restrictions";
+import { isRestrictedItemForPlayer } from "../../item/item-restrictions";
 import type { Player } from "../../player";
 import { Tile } from "../tile";
 import { ActionTypes, BlockFlags, LockPermission, TileExtraTypes, TileFlags } from "../constants";
@@ -159,7 +159,7 @@ export class DisplayBlockTile extends Tile {
       player.sendTextBubble("Don't be a scammer.", false);
       return false;
     }
-    if (((item.flags ?? 0) & BlockFlags.UNTRADEABLE) || isRestrictedItem(itemId)) {
+    if (isRestrictedItemForPlayer(itemId, player)) {
       player.sendTextBubble("You can't display untradeable items.", false);
       return false;
     }

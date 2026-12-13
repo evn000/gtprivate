@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { hasUntradeableFlag, isRestrictedItem, isRestrictedItemWithFlags } from "../src/game/item/item-restrictions";
+import { hasUntradeableFlag, isRestrictedItem, isRestrictedItemForPlayer, isRestrictedItemWithFlags } from "../src/game/item/item-restrictions";
 import { loadItemsWiki } from "../src/game/item/item-wiki";
 import { getWearableModIds, computeStats } from "../src/game/player/play-mods";
 import { BlockFlags } from "../src/game/world/constants";
@@ -22,6 +22,12 @@ test("the Untradable item flag is recognized for any item id", () => {
   expect(hasUntradeableFlag(BlockFlags.DROPLESS)).toBe(false);
   expect(isRestrictedItemWithFlags(9999, BlockFlags.UNTRADEABLE)).toBe(true);
   expect(isRestrictedItemWithFlags(9999, BlockFlags.DROPLESS)).toBe(false);
+});
+
+test("only developers bypass restricted-item rules", () => {
+  expect(isRestrictedItemForPlayer(14440, { isDeveloper: false })).toBe(true);
+  expect(isRestrictedItemForPlayer(14440, { isDeveloper: true })).toBe(false);
+  expect(isRestrictedItemForPlayer(242, { isDeveloper: false })).toBe(false);
 });
 
 test("recognized wiki effects are applied to worn items", async () => {

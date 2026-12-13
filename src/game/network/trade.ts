@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { DialogBuilder } from "../../utils/dialog-builder";
 import { logger } from "../../utils/logger";
 import { getItem } from "../item/item-utils";
-import { isRestrictedItem } from "../item/item-restrictions";
+import { isRestrictedItemForPlayer } from "../item/item-restrictions";
 import { PlayerInventory, type Player } from "../player";
 import { serverManager } from "../server/server-manager";
 import { ITEM_ID } from "../world/constants";
@@ -24,7 +24,7 @@ const requests = new WeakMap<Player, { from: Player; id: string; expires: number
 const departures = new WeakMap<Player, number>();
 
 function isTradeable(id: number, player: Player): boolean {
-  return id === ITEM_ID.WORLD_KEY || player.isDeveloper || !isRestrictedItem(id);
+  return id === ITEM_ID.WORLD_KEY || !isRestrictedItemForPlayer(id, player);
 }
 
 function offerName(offer: Offer): string {
