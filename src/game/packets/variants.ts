@@ -21,6 +21,7 @@ import {
 import { serverManager } from "../server/server-manager";
 import { getServerAddress, serverConfig } from "../../configs/server-config";
 import { DialogBuilder } from "../../utils/dialog-builder";
+import { getGazetteConfig } from "../../configs/news";
 import { buildEmoticonData, EMOTICON_DATA_VERSION } from "./emoticons";
 
 /**
@@ -709,26 +710,28 @@ export class VariantHandler {
   public sendGazette(homeWorld: string | null = null, playerId?: number, recentWorlds: string[] = []): void {
     this.sendOnRequestWorldSelectMenu(recentWorlds, 0, homeWorld, playerId);
 
-      const gazette = new DialogBuilder()
-    .defaultColor()
-    .addLabelWithIcon("`wThe OBMM Gazette``", "5016", "big")
-    .addSpacer("small")
-    .addTextBox("`wProject OBMM kanzi")
-    .addSpacer("small")
-    .addTextBox("`2Welcome to the OBMM project!``")
-    .addTextBox("`oA new community, a new beginning.``")
-    .addSpacer("small")
-    .addTextBox("`6What's happening?``")
-    .addTextBox("`w• Just fixed the broken Wings and Capes, as you were not able to double jump.")
-    .addTextBox("`w• New features are coming soon.")
-    .addTextBox("`w• Stay tuned for future announcements.")
-    .addSpacer("small")
-    .addTextBox("`#Have fun and enjoy your stay!``")
-    .addQuickExit()
-    .endDialog("gazzette_end", "Cancel", "Tm kanka")
-    .str();
+    const news = getGazetteConfig();
+    const gazette = new DialogBuilder()
+      .defaultColor()
+      .addLabelWithIcon(`\`w${news.title}\`\``, "5016", "big")
+      .addSpacer("small")
+      .addTextBox(`\`w${news.project}\``)
+      .addSpacer("small")
+      .addTextBox(`\`2${news.welcome}\``)
+      .addTextBox(`\`o${news.tagline}\``)
+      .addSpacer("small")
+      .addTextBox(`\`6${news.sectionTitle}\``);
 
-    const variant = Variant.from({ netID: -1, delay: 100 }, "OnDialogRequest", gazette);
+    for (const update of news.updates) gazette.addTextBox(`\`w• ${update}`);
+
+    gazette
+      .addSpacer("small")
+      .addTextBox(`\`#${news.footer}\``)
+      .addQuickExit()
+      .endDialog("gazzette_end", "Cancel", "Tm kanka");
+    const gazetteText = gazette.str();
+
+    const variant = Variant.from({ netID: -1, delay: 100 }, "OnDialogRequest", gazetteText);
     const data = variant.parse();
     this.send(data);
   }

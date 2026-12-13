@@ -6,6 +6,7 @@ import { createLoginServer } from "./services/login-server";
 import { createCdnServer } from "./services/cdn-server";
 import { logger } from "./utils/logger";
 import { loadServerConfig } from "./configs/server-config";
+import { loadGazetteConfig } from "./configs/news";
 import { runMigrations } from "./database";
 import { ensureTlsCertificate } from "./utils/tls";
 import { HTTPS } from "./constants";
@@ -90,6 +91,7 @@ async function startServer(): Promise<void> {
     // Initialize WASM and ensure config is loaded
     await init();
     await loadServerConfig();
+    await loadGazetteConfig();
 
     // Loads servers
     await createHonoServer();

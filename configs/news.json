@@ -1,0 +1,13 @@
+{
+  "title": "The OBMM Gazette",
+  "project": "Project OBMM kanzi",
+  "welcome": "Welcome to the OBMM project!",
+  "tagline": "A new community, a new beginning.",
+  "sectionTitle": "What's happening?",
+  "updates": [
+    "Just fixed the broken Wings and Capes, as you were not able to double jump.",
+    "New features are coming soon.",
+    "Stay tuned for future announcements."
+  ],
+  "footer": "Have fun and enjoy your stay!"
+}

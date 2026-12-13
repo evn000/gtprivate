@@ -8,6 +8,7 @@ import { Tile } from "../tile";
 import { FloodFill } from "../flood-fill";
 import { tileFrom, tileUpdateMultiple } from "./index";
 import { ITEM_ID, LockPermission, LOCKS, TileExtraTypes, TileFlags, WORLD_DATA_VERSION } from "../constants";
+import { revokeWorldKey } from "../world-key";
 
 /** One entry of `LOCKS`: an area lock and how many tiles it may own. */
 type AreaLockMeta = (typeof LOCKS)[number];
@@ -86,6 +87,7 @@ export class LockTile extends Tile {
     const removedWorldLock = !!this.data.worldLockData;
     const originalOwner = this.data.lock?.ownerPlayerId;
     await super.onDestroy(player);
+    if (removedWorldLock && originalOwner === player.playerId) revokeWorldKey(player, this.world.name);
 
     // A home world must not silently point at a world the player no longer owns.
     if (removedWorldLock && originalOwner === player.playerId && player.homeWorld === this.world.name) {
@@ -197,7 +199,11 @@ export class LockTile extends Tile {
         .addCheckbox("invisible_music", "Make Custom Music Block Invisible", worldLock.invisMusicBlocks ? "selected" : "not_selected")
         .addCheckbox("home_world", "Set as Home World", player.homeWorld === this.world.name ? "selected" : "not_selected")
         .addInputBox("minimum_level", "World Level:", worldLock.minLevel, 3)
-        .addSmallText("Set minimum world entry level.")
+        .addSmallText("Set minimum world entry level.");
+      if (this.data.lock?.ownerPlayerId === player.playerId) {
+        dialog.addButton("issue_world_key", "Issue World Key").addSmallText("Trade this key to transfer ownership of this world.");
+      }
+      dialog
         .addButton("session_length", "Set World Timer (NOT IMPLEMENTED)")
         .addButton("set_category", "Category: None (NOT IMPLEMENTED)");
     }

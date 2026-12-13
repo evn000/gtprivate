@@ -2,6 +2,25 @@
   "version": 1,
   "items": [
     {
+      "id": 156,
+      "targetPath": "growserver/clothing.rttex",
+      "hash": 41893712,
+      "targetField": "texture",
+      "overrides": {
+        "name": "Skyfire Wings",
+        "textureX": 0,
+        "textureY": 0
+      },
+      "wiki": {
+        "name": "Skyfire Wings",
+        "desc": "A custom cyan feathered wing design for GrowServer.",
+        "chi": "water",
+        "func": {
+          "add": "Wear these wings to bring a flash of sky-blue color to your look."
+        }
+      }
+    },
+    {
       "id": 8900,
       "targetPath": "growserver/interface/banner.rttex",
       "hash": 3419538942,

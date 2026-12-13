@@ -8,6 +8,7 @@ import { tileFrom } from "./index";
 import type { World } from "../world";
 import type { LockParent, TileData } from "../types";
 import { ActionTypes, ITEM_ID, LockPermission, LOCKS, TileFlags } from "../constants";
+import { grantWorldKey } from "../world-key";
 
 /** Sound played when a lock is applied. */
 const USE_LOCK_SOUND = "audio/use_lock.wav";
@@ -71,6 +72,16 @@ function reapplyLock(player: Player, world: World, block: TileData, lock: LockPa
 
 registerDialog("area_lock_edit", async (player, action) => {
   const clicked = action.get("buttonClicked");
+  if (clicked === "issue_world_key") {
+    const target = tileFromDialog(player, action);
+    if (!target) return;
+    const { world, block } = target;
+    if (!block.worldLockData || block.lock?.ownerPlayerId !== player.playerId || world.getOwnerPlayerId() !== player.playerId) return;
+    const result = grantWorldKey(player, world.name);
+    player.sendTextBubble(result.message, true);
+    player.variants.sendOnConsoleMessage(result.message);
+    return;
+  }
   // Closing the popup or pressing an unrelated (unimplemented) button must not
   // accidentally clear settings by submitting absent checkbox fields as false.
   if (["Cancel", "__close__", "session_length", "set_category"].includes(clicked)) return;

@@ -3,20 +3,26 @@ import { sql } from "kysely";
 import { db } from "../src/database/db";
 import { PlayerInventory } from "../src/game/player/inventory";
 import { serverManager } from "../src/game/server/server-manager";
+import { worldManager } from "../src/game/world/world-manager";
+import { World } from "../src/game/world/world";
 import { dialogs } from "../src/game/network/dialog-handler";
 import { TextParser } from "../src/utils/text-parser";
 import type { Player } from "../src/game/player";
 
-mock.module("../src/game/item/item-utils", () => ({ getItem: (id: number) => ((id >= 242 && id <= 280 && id % 2 === 0) || id === 14440) ? { id, name: `Item ${id}`, maxAmount: 200 } : undefined }));
+mock.module("../src/game/item/item-utils", () => ({ getItem: (id: number) => id === 1424 ? { id, name: "World Key", maxAmount: 200 } : ((id >= 242 && id <= 280 && id % 2 === 0) || id === 14440) ? { id, name: `Item ${id}`, maxAmount: 200, ...(id === 242 ? { type: 3 } : {}) } : undefined }));
 const { requestTrade, cancelTrade } = await import("../src/game/network/trade");
+const { grantWorldKey, getWorldKeyName } = await import("../src/game/world/world-key");
 
 beforeAll(async () => {
   await sql`CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY, inventory BLOB, updated_at TEXT, deleted_at TEXT)`.execute(db);
   await sql`CREATE TABLE IF NOT EXISTS social_ignores (player_id INTEGER, ignored_id INTEGER)`.execute(db);
+  await sql`CREATE TABLE IF NOT EXISTS world_keys (world_name TEXT PRIMARY KEY NOT NULL, holder_player_id INTEGER NOT NULL UNIQUE, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)`.execute(db);
 });
 afterEach(async () => {
   serverManager.players.clear();
   await sql`DELETE FROM players WHERE id IN (990001, 990002)`.execute(db);
+  await sql`DELETE FROM world_keys WHERE world_name = 'KEYWORLD' OR holder_player_id IN (990001, 990002)`.execute(db);
+  worldManager.worlds.delete("KEYWORLD");
 });
 
 function fixture(id: number, world: object) {
@@ -83,7 +89,7 @@ test("both players explicitly accept the same offers before an atomic exchange",
   expect(a.player.inventory.getAmount(244)).toBe(2);
   expect(b.player.inventory.getAmount(242)).toBe(3);
   expect(b.player.inventory.getAmount(244)).toBe(5);
-  const rows = await sql<{ id: number; inventory: Uint8Array }>`SELECT id, inventory FROM players ORDER BY id`.execute(db);
+  const rows = await sql<{ id: number; inventory: Uint8Array }>`SELECT id, inventory FROM players WHERE id IN (990001, 990002) ORDER BY id`.execute(db);
   for (const [i, p] of [a.player, b.player].entries()) expect(JSON.parse(new TextDecoder().decode(rows.rows[i]!.inventory))).toEqual(p.inventory.serialize());
 });
 
@@ -307,6 +313,62 @@ test("the picker, amount shortcuts, and acceptance withdrawal work together", as
   expect(b.overlays.at(-1)).toContain("withdrew their acceptance");
   await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
   expect(a.player.inventory.getAmount(242)).toBe(10);
+});
+
+test("World Key trade transfers inventory and the matching world's ownership", async () => {
+  const world = new World({
+    name: "KEYWORLD",
+    width: 100,
+    height: 60,
+    blocks: [{
+      fg: 242,
+      bg: 0,
+      x: 10,
+      y: 10,
+      flags: 1,
+      lock: { ownerPlayerId: 990001, permission: 0, adminIds: [], adminLimited: false, ignoreEmptyAir: false, ownedTiles: [] },
+      worldLockData: { bpm: 100, customMusicBlocksDisabled: false, invisMusicBlocks: false, minLevel: 1 },
+    }],
+    dropped: { uid: 0, items: [] },
+    weather: { id: 41 },
+    worldLockIndex: 0,
+  });
+  world.markDirty = () => {};
+  world.refreshNameColors = () => {};
+  worldManager.worlds.set(world.name, world);
+  const a = fixture(990001, world), b = fixture(990002, world);
+  Object.defineProperty(world, "players", { value: [], configurable: true });
+  a.player.inventory.items.set(1424, 1);
+  await sql`INSERT INTO players (id, inventory) VALUES (${a.player.playerId}, ${a.player.inventory.toBuffer()}), (${b.player.playerId}, ${b.player.inventory.toBuffer()})`.execute(db);
+  await sql`INSERT INTO world_keys (world_name, holder_player_id) VALUES ('KEYWORLD', ${a.player.playerId})`.execute(db);
+
+  await requestTrade(a.player, b.player);
+  await reply("trade_request", b.player, b.messages.at(-1)!, "accept");
+  await reply("player_trade", a.player, a.messages.at(-1)!, "open_inventory");
+  expect(a.messages.at(-1)).toContain("World Key (KEYWORLD)");
+  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_1424");
+  await reply("player_trade", a.player, a.messages.at(-1)!, "set_offer", "amount|1");
+  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
+  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
+
+  expect(a.player.inventory.getAmount(1424)).toBe(0);
+  expect(b.player.inventory.getAmount(1424)).toBe(1);
+  expect(world.getOwnerPlayerId()).toBe(b.player.playerId);
+  const holder = await sql<{ holder_player_id: number }>`SELECT holder_player_id FROM world_keys WHERE world_name = 'KEYWORLD'`.execute(db);
+  expect(holder.rows[0]?.holder_player_id).toBe(b.player.playerId);
+});
+
+test("wrench-issued World Keys are persisted and cannot be duplicated", async () => {
+  const owner = fixture(990001, {});
+  await sql`INSERT INTO players (id, inventory) VALUES (${owner.player.playerId}, ${owner.player.inventory.toBuffer()})`.execute(db);
+
+  const result = grantWorldKey(owner.player, "KEYGRANT");
+  expect(result.ok).toBe(true);
+  expect(owner.player.inventory.getAmount(1424)).toBe(1);
+  expect(getWorldKeyName(owner.player.playerId)).toBe("KEYGRANT");
+  const duplicate = grantWorldKey(owner.player, "OTHERWORLD");
+  expect(duplicate.ok).toBe(false);
+  expect(owner.player.inventory.getAmount(1424)).toBe(1);
 });
 
 test("ignored players cannot request trades", async () => {

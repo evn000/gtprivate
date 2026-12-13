@@ -8,6 +8,7 @@ import { WorldDB } from "../../database/services/world-db";
 import { generateDefaultWorld } from "./generation/default";
 import { World } from "./world";
 import type { WorldData } from "./types";
+import { renameWorldKey } from "./world-key";
 
 /** Delay between a world change and the disk write that persists it. */
 const SAVE_DEBOUNCE_MS = 2000;
@@ -290,6 +291,7 @@ export class WorldManager {
     if (await WorldDB.getByName(oldName)) await WorldDB.updateByName(oldName, { name: target });
     else if (!(await WorldDB.exists(target))) await WorldDB.create(target);
 
+    renameWorldKey(oldName, target);
     await WorldDB.writeBinary(target, encodeWorldFile(world.data));
     await WorldDB.deleteBinary(oldName);
     logger.info({ from: oldName, to: target }, "world renamed");
