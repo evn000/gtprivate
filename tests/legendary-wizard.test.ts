@@ -9,11 +9,14 @@ import { isEventActive, SERVER_EVENTS, setEventActive } from "../src/game/events
 import { commands } from "../src/game/commands";
 
 describe("legendary and Ringmaster quests", () => {
-  test("contains the nine supplied legendary journeys with eighteen objectives each", () => {
+  test("contains the nine supplied legendary journeys and exact Growtoken delivery objective", () => {
     expect(LEGENDARY_PATHS.map((path) => path.reward)).toEqual([null, 1782, 1780, 1784, 2592, 6026, 7734, 11142, 11140]);
-    expect(LEGENDARY_PATHS.map((path) => path.quests.length)).toEqual(Array(9).fill(18));
+    expect(LEGENDARY_PATHS.map((path) => path.quests.length)).toEqual([17, 18, 18, 18, 18, 17, 18, 18, 18]);
     expect(LEGENDARY_PATHS[0]!.quests[0]!.description).toBe("Deliver 500 Sand");
-    expect(LEGENDARY_PATHS[0]!.quests[17]!.description).toBe("Deliver 1 Birth Certificate");
+    expect(LEGENDARY_PATHS[0]!.quests[4]).toMatchObject({ kind: "deliver", target: 10, itemName: "Growtokens", description: "Deliver 10 Growtokens" });
+    expect(LEGENDARY_PATHS[0]!.quests[16]!.description).toBe("Deliver 1 Birth Certificate");
+    expect(LEGENDARY_PATHS[0]!.quests.some((objective) => objective.itemName === "Fireworks")).toBe(false);
+    expect(LEGENDARY_PATHS[5]!.quests.some((objective) => objective.itemName?.includes("Medal"))).toBe(false);
     expect(LEGENDARY_PATHS[8]!.quests[10]!.kind).toBe("star_voyages");
     expect(matchesQuestItemName(LEGENDARY_PATHS[0]!.quests[12]!, "Golden Heart Crystal")).toBe(true);
     expect(matchesQuestItemName(LEGENDARY_PATHS[1]!.quests[14]!, "Ultra Trophy 3000")).toBe(true);

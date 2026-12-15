@@ -14,8 +14,14 @@ export interface RoleState {
 }
 
 /** The whole persisted quest blob stored in `players.quest_data`. */
+export interface Stuff4ToysProgress {
+  donatedRarity: number;
+  claimedMilestones: number[];
+}
+
 export interface QuestState {
   v: number;
+  stuff4toys: Stuff4ToysProgress;
   /** Day (yyyymmdd) the Crazy Jim delivery was last completed. */
   dd: number;
   /** Per-role xp, level and claimed milestones. */
@@ -86,6 +92,8 @@ export interface SurgerySession {
   antibs: boolean;
 }
 
+const STUFF4TOYS_MILESTONES = [[100_000, 4292], [250_000, 4286], [500_000, 4288], [1_000_000, 10500]] as const;
+
 function defaultRole(): RoleState {
   return { xp: 0, lvl: 1, claimed: [] };
 }
@@ -93,7 +101,7 @@ function defaultRole(): RoleState {
 function defaultState(): QuestState {
   const roles = {} as Record<RoleId, RoleState>;
   for (const id of ROLE_ORDER) roles[id] = defaultRole();
-  return { v: 2, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, legendary: newLegendaryState(), ringmaster: newRingmasterState() };
+  return { v: 3, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, stuff4toys: { donatedRarity: 0, claimedMilestones: [] }, legendary: newLegendaryState(), ringmaster: newRingmasterState() };
 }
 
 /** Today as a yyyymmdd integer, the identity of a "daily" quest. */
@@ -123,6 +131,13 @@ export class QuestController {
     if (!raw) return;
     try {
       const parsed = JSON.parse(raw) as Partial<QuestState>;
+      if (parsed.stuff4toys && typeof parsed.stuff4toys === "object") {
+        const donatedRarity = parsed.stuff4toys.donatedRarity;
+        this.state.stuff4toys.donatedRarity = Number.isSafeInteger(donatedRarity) && donatedRarity! >= 0 ? donatedRarity! : 0;
+        this.state.stuff4toys.claimedMilestones = Array.isArray(parsed.stuff4toys.claimedMilestones)
+          ? parsed.stuff4toys.claimedMilestones.filter((milestone) => [100_000, 250_000, 500_000, 1_000_000].includes(milestone))
+          : [];
+      }
       this.state.legendary = loadLegendaryState(parsed.legendary);
       this.state.ringmaster = loadRingmasterState(parsed.ringmaster);
       if (typeof parsed.dd === "number") this.state.dd = parsed.dd;
@@ -194,6 +209,25 @@ export class QuestController {
     const credited = creditRingmaster(this.state.ringmaster, "pay_gems", amount);
     if (credited) this.player.scheduleInventorySave();
     return credited;
+  }
+
+  public get stuff4toysProgress(): Stuff4ToysProgress {
+    return { donatedRarity: this.state.stuff4toys.donatedRarity, claimedMilestones: [...this.state.stuff4toys.claimedMilestones] };
+  }
+
+  public recordStuff4ToysDonation(rarity: number): number[] {
+    const progress = this.state.stuff4toys;
+    if (!Number.isSafeInteger(rarity) || rarity <= 0 || !Number.isSafeInteger(progress.donatedRarity + rarity)) return [];
+    progress.donatedRarity += rarity;
+    const rewards: number[] = [];
+    for (const [milestone, rewardId] of STUFF4TOYS_MILESTONES) {
+      if (progress.donatedRarity >= milestone && !progress.claimedMilestones.includes(milestone)) {
+        progress.claimedMilestones.push(milestone);
+        rewards.push(rewardId);
+      }
+    }
+    this.player.scheduleInventorySave();
+    return rewards;
   }
 
   public get ringmaster(): RingmasterState {

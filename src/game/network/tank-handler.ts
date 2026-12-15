@@ -15,6 +15,7 @@ import { tickGeiger } from "../geiger/geiger-manager";
 import { handleSurgeryWrench } from "../surgery/surgery-manager";
 import { openLegendaryWizard } from "../quests/legendary-dialog";
 import { openRingmaster } from "../quests/ringmaster-dialog";
+import { placeLockBotFromRemote } from "../world/tiles/lock-bot-tile";
 import { DEAD_GEIGER_COUNTER, depositDeadGeiger } from "../world/tiles/geiger-charger-tile";
 import { loadLobsterTrap } from "../world/tiles/lobster-trap-tile";
 import {
@@ -126,6 +127,13 @@ async function TileChangeRequest(player: Player, tank: GameUpdatePacket, world: 
     const itemMeta = getItem(data.itemID);
     if (!itemMeta) return;
     const type = itemMeta.type ?? ActionTypes.FOREGROUND;
+
+    if (itemMeta.id === 3684) {
+      if (!(await placeLockBotFromRemote(player, world, block))) {
+        player.sendTextBubble("Use the Lock-Bot Remote on an empty tile where you have build access.", true);
+      }
+      return;
+    }
 
     // bait on a lobster trap loads it instead of casting
     if (await loadLobsterTrap(player, world, block, itemMeta.id ?? 0)) return;

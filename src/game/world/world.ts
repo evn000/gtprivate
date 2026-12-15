@@ -205,22 +205,34 @@ export class World {
     return this.data.blocks[index];
   }
 
-  public get worldMods(): string[] {
-    const mods = new Set<string>();
-    for (const block of this.data.blocks) {
-      if ((block.flags & TileFlags.OPEN) === 0) continue;
-      const label = JAMMERS.get(block.fg);
-      if (label) mods.add(label);
+  private modifierCache: { worldMods: string[]; signalJammed: boolean } | undefined;
+
+  private get modifierState(): { worldMods: string[]; signalJammed: boolean } {
+    if (!this.modifierCache) {
+      const mods = new Set<string>();
+      let signalJammed = false;
+      for (const block of this.data.blocks) {
+        if ((block.flags & TileFlags.OPEN) === 0) continue;
+        const label = JAMMERS.get(block.fg);
+        if (label) mods.add(label);
+        if (block.fg === SIGNAL_JAMMER) signalJammed = true;
+      }
+      if (isAntigravityActive(this)) mods.add("ANTIGRAVITY");
+      this.modifierCache = { worldMods: [...mods], signalJammed };
     }
-    if (isAntigravityActive(this)) mods.add("ANTIGRAVITY");
-    return [...mods];
+    return this.modifierCache;
+  }
+
+  public get worldMods(): string[] {
+    return [...this.modifierState.worldMods];
   }
 
   public get signalJammed(): boolean {
-    return this.data.blocks.some((block) => block.fg === SIGNAL_JAMMER && (block.flags & TileFlags.OPEN) !== 0);
+    return this.modifierState.signalJammed;
   }
 
   public markDirty(): void {
+    this.modifierCache = undefined;
     void import("./world-manager").then(({ worldManager }) => worldManager.markDirty(this));
   }
 

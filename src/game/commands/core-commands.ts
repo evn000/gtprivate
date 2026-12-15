@@ -17,6 +17,7 @@ import type { World } from "../world/world";
 import { worldManager } from "../world/world-manager";
 import { canUseCommand, commands, registerCommand, type ChatCommand } from "./registry";
 import { isEventActive, SERVER_EVENTS, setEventActive, type ServerEventId } from "../events";
+import { openStuff4Toys } from "../world/tiles/stuff4toys-tile";
 
 const ROLE_NAMES = PLAYER_ROLE_NAMES;
 
@@ -333,6 +334,20 @@ registerCommand({
   cooldown: 1,
   execute(player) {
     sendGoalsDialog(player);
+  },
+});
+
+registerCommand({
+  name: "goblin",
+  description: "Open the WinterFest Stuff-4-Toys donation box in GROWCH.",
+  usage: "/goblin",
+  cooldown: 2,
+  execute(player) {
+    const world = player.world;
+    if (!world) return player.sendTextBubble("Enter a GROWCH world with a Stuff-4-Toys Box first.", true);
+    const box = world.data.blocks.find((block) => block.fg === 4264);
+    if (!box) return player.sendTextBubble("There is no Stuff-4-Toys Box in this world.", true);
+    openStuff4Toys(player, world, box);
   },
 });
 

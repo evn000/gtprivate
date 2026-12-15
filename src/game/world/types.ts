@@ -2,6 +2,8 @@ import type { LockPermission } from "./constants";
 
 /** Per-tile data kept by the server. Only the fields a tile needs are set. */
 export interface TileData {
+  /** Lock-Bot's server-side 24-hour lifetime; not part of the client tile payload. */
+  lockBot?: { expiresAt: number };
   /** Persistent MAGPLANT storage and access settings. */
   magplant?: {
     instanceId: string;

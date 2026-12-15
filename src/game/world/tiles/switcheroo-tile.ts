@@ -139,6 +139,20 @@ export class MusicBlockTile extends SwitcheROO {
  */
 export class MusicAmplifierTile extends SwitcheROO {}
 
+/** Jammer machines toggle without taking damage and cannot be broken by punching. */
+export class JammerTile extends SwitcheROO {
+  public override async onPunch(player: Player): Promise<boolean> {
+    if (!(await this.world.hasTilePermission(player, this.data, LockPermission.BREAK))) {
+      await this.onPunchFail(player);
+      return false;
+    }
+
+    this.applyDamage(player, 0);
+    this.toggle(player);
+    return true;
+  }
+}
+
 registerDialog("switcheroo_edit", async (player, action) => {
   const target = tileFromDialog(player, action);
   if (!target) return;

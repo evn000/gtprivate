@@ -13,6 +13,7 @@ export const SERVER_EVENTS = {
   },
   halloween: { label: "Halloween / Growganoth", rewardNames: [], chance: 0 },
   carnival: { label: "Carnival", rewardNames: [], chance: 0 },
+  winterfest: { label: "WinterFest", rewardNames: [], chance: 0 },
 } as const;
 
 export type ServerEventId = keyof typeof SERVER_EVENTS;

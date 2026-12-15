@@ -381,7 +381,7 @@ export function handleSurgeryAction(player: Player, world: World, button: string
       s.shatteredBones === 0 &&
       s.fixed &&
       s.bleeding === 0 &&
-      s.temp < 101;
+      s.temp < 100.4;
     if (win) s.endText = "success";
   }
 
@@ -642,7 +642,22 @@ function finishSurgery(player: Player, world: World): void {
 
     if (s.robotId === HOSPITAL_BED_ID && s.patientId !== undefined) {
       const patient = world.players.find((other) => other !== player && other.playerId === s.patientId);
-      patient?.playMods.add(MOD_RECOVERING, RECOVERY_SECONDS);
+      if (patient) {
+        patient.playMods.add(MOD_RECOVERING, RECOVERY_SECONDS);
+        patient.addGems(100);
+        const patientTools = SURGERY_TRAY.filter((id) => id !== FIX_IT_ID);
+        const vaccineDrop = Math.random() < 0.5;
+        const rewardId = vaccineDrop ? 8534 : patientTools[Math.floor(Math.random() * patientTools.length)]!;
+        const rewardAmount = vaccineDrop ? 1 + Math.floor(Math.random() * 7) : 1;
+        const rewardAdded = patient.addItemInven(rewardId, rewardAmount);
+        if (rewardAdded < rewardAmount) {
+          world.drop(patient, patient.state.x, patient.state.y + 16, rewardId, rewardAmount - rewardAdded);
+        }
+        const rewardName = getItem(rewardId)?.name ?? `Item ${rewardId}`;
+        const droppedCount = rewardAmount - rewardAdded;
+        const rewardMessage = droppedCount > 0 ? ` ${droppedCount} ${rewardName} dropped nearby.` : "";
+        patient.sendTextBubble(`The surgeon saved you! You received 100 Gems and ${rewardAmount} ${rewardName}.${rewardMessage}`, true);
+      }
     }
     const successLines = [
       "Success! You saved the patient!",

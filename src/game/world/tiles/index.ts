@@ -14,7 +14,7 @@ import { LockTile } from "./lock-tile";
 import { DiceTile } from "./dice-tile";
 import { DisplayBlockTile } from "./display-block-tile";
 import { HeartMonitorTile } from "./heart-monitor-tile";
-import { MusicAmplifierTile, MusicBlockTile, SwitcheROO } from "./switcheroo-tile";
+import { JammerTile, MusicAmplifierTile, MusicBlockTile, SwitcheROO } from "./switcheroo-tile";
 import { WeatherTile } from "./weather-tile";
 import { VendingTile } from "./vending-tile";
 import { MagplantTile } from "./magplant-tile";
@@ -31,8 +31,11 @@ import { FishTankPortTile } from "./fish-tank-port-tile";
 import { TrainingPortTile } from "./training-port-tile";
 import { OvenTile } from "./oven-tile";
 import { ChemicalCombinerTile } from "./chemical-combiner-tile";
+import { LockBotTile } from "./lock-bot-tile";
+import { TelephoneTile } from "./telephone-tile";
+import { Stuff4ToysTile } from "./stuff4toys-tile";
 import { DefaultExtraTile, getDefaultExtra, UNSUPPORTED_EXTRA_TYPES } from "./default-extra-tile";
-import { ITEM_ID } from "../constants";
+import { JAMMERS, ITEM_ID } from "../constants";
 // dialog modules register their dialog returns on import
 import "./lock-dialogs";
 import "./vending-dialog";
@@ -70,6 +73,7 @@ export const TileMap: Partial<Record<number, TileClass>> = {
   [ActionTypes.OVEN]: OvenTile,
   [ActionTypes.LAB]: ChemicalCombinerTile,
   [ActionTypes.ITEM_SUCKER]: MagplantTile,
+  [ActionTypes.LOCKBOT]: LockBotTile,
 };
 
 /** Tile behaviour for single items whose action type is shared with plain blocks. */
@@ -98,7 +102,11 @@ export const TileMapByItem: Partial<Record<number, TileClass>> = {
   [ITEM_ID.UNSTABLE_TESSERACT]: MagplantTile,
   4654: GeigerChargerTile,
   [3448]: LobsterTrapTile,
+  3898: TelephoneTile,
+  4264: Stuff4ToysTile,
 };
+
+for (const itemId of JAMMERS.keys()) TileMapByItem[itemId] = JammerTile;
 
 /**
  * Action types that carry tile extra data but have no handler ported yet.
