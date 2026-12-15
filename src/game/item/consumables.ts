@@ -334,10 +334,7 @@ export async function useConsumable(player: Player, world: World, item: ItemDefi
   }
 
   const effect = CONSUMABLES[itemId];
-  if (!effect) {
-    player.sendTextBubble("`4That item isn't supported on this server yet.``", true);
-    return;
-  }
+  if (!effect) return;
 
   const target = playerAt(world, tileX, tileY);
 

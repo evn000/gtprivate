@@ -1,6 +1,7 @@
 import { Packet, PacketKind, type Peer } from "growtopia.wasm";
 import { Variant, VariantHandler, type SpawnOptions } from "../packets/variants";
 import { PlayerInventory, CLOTH_MAP, type ClothTypes } from "./inventory";
+import { getWornPunchEffect } from "./punch-effects";
 import { PlayerAuth } from "./auth";
 import { ActionsHandler } from "../packets/actions";
 import { LOGON_MODE, PLAYER_ROLE, WORLD_FEATURE_FLAGS, playerRoleRank } from "../../constants";
@@ -573,7 +574,7 @@ export class Player {
   public customPunchId: number | null = null;
 
   public get punchId(): number {
-    return this.customPunchId ?? this.characterStats.punchType;
+    return this.customPunchId ?? getWornPunchEffect(Object.values(this.inventory.clothes)) ?? this.characterStats.punchType;
   }
 
   public sendCountryState(): void {

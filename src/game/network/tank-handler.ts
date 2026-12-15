@@ -144,10 +144,7 @@ async function TileChangeRequest(player: Player, tank: GameUpdatePacket, world: 
       return;
     }
 
-    if (!isPlaceableType(type)) {
-      player.sendTextBubble("That item isn't supported on this server yet.");
-      return;
-    }
+    if (!isPlaceableType(type)) return;
 
     if (type === ActionTypes.BACKGROUND) {
       // keep the current foreground behaviour

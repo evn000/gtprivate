@@ -27,14 +27,19 @@ import { tintSkinColor } from "../src/game/player/play-mods";
 import { PlayModController } from "../src/game/player/play-mod-controller";
 import { GameMessageMap } from "../src/game/network/game-message-handler";
 import { normalizeChatInput } from "../src/utils/chat-input";
-import { commands, executeCommand } from "../src/game/commands/registry";
+import { canUseCommand, commands, executeCommand } from "../src/game/commands/registry";
+import { getWornPunchEffect, PUNCH_EFFECT_BY_ITEM } from "../src/game/player/punch-effects";
 import { PLAYER_ROLE } from "../src/constants";
 import { decodeTextPacket } from "../src/utils/text-packet";
 import { searchItemNames } from "../src/game/item/item-search";
 import type { ItemDefinition } from "grow-items";
 import * as itemUtils from "../src/game/item/item-utils";
 import { VendingTile } from "../src/game/world/tiles/vending-tile";
-import { ActionTypes, ITEM_ID, TILE_ALT_MODE } from "../src/game/world/constants";
+import { ActionTypes, BlockFlags, ITEM_ID, TILE_ALT_MODE } from "../src/game/world/constants";
+import { DisplayBlockTile } from "../src/game/world/tiles/display-block-tile";
+import { findCombineRecipeByIds } from "../src/game/world/tiles/chemical-combiner-tile";
+import { itemsWiki } from "../src/game/item/item-wiki";
+import * as itemWikiApi from "../src/game/item/item-wiki";
 
 const hours = (count: number): number => count * 60 * 60 * 1000;
 
@@ -76,7 +81,104 @@ describe("vending earnings", () => {
   });
 });
 
+describe("chemical combiner recipes", () => {
+  test("indexes two-ingredient recipes once and matches ingredient order independently", () => {
+    const previousEntries = [...itemsWiki.entries()];
+    itemsWiki.clear();
+    itemsWiki.set(5000, {
+      id: 5000,
+      name: "Test Output",
+      recipe: { combine: { items: [{ id: 2, amount: 1 }, { id: 4, amount: 2 }], resultAmount: 3 } },
+    });
+
+    try {
+      expect(findCombineRecipeByIds([4, 2])).toEqual({
+        resultId: 5000,
+        resultAmount: 3,
+        ingredients: [{ id: 2, amount: 1 }, { id: 4, amount: 2 }],
+      });
+    } finally {
+      itemsWiki.clear();
+      for (const [id, info] of previousEntries) itemsWiki.set(id, info);
+    }
+  });
+});
+
+describe("item wiki dialog", () => {
+  test("opens the selected item's description and seed recipe", async () => {
+    let dialog = "";
+    const itemLookup = spyOn(itemUtils, "getItem").mockImplementation((id) => ({ id, name: `Item ${id}` }) as ItemDefinition);
+    const wikiLookup = spyOn(itemWikiApi, "getItemInfo").mockReturnValue({
+      id: 2,
+      name: "Item 2",
+      desc: "A useful item description.",
+      recipe: { combine: { items: [{ id: 4, amount: 1 }, { id: 6, amount: 2 }], resultAmount: 1 } },
+    });
+    const player = { variants: { sendOnDialogRequest: (value: string) => { dialog = value; }, sendOnConsoleMessage: () => {} } } as unknown as Player;
+
+    try {
+      await dialogs.get("wiki_results")!(player, new TextParser("buttonClicked|wiki_item_2"));
+      expect(dialog).toContain("A useful item description.");
+      expect(dialog).toContain("Item 5");
+      expect(dialog).toContain("Item 7");
+    } finally {
+      itemLookup.mockRestore();
+      wikiLookup.mockRestore();
+    }
+  });
+});
+
+describe("developer display blocks", () => {
+  test("allows a developer to display an untradeable legendary item in another player's locked area", async () => {
+    let removed = 0;
+    const update = spyOn(DisplayBlockTile.prototype, "tileUpdate").mockImplementation(() => {});
+    const world = {
+      getTileOwnerPlayerId: () => 99,
+      playPositioned: () => {},
+      players: [],
+    } as unknown as World;
+    const player = {
+      playerId: 7,
+      netID: 1,
+      isDeveloper: true,
+      inventory: { hasItem: () => true },
+      removeItemInven: (_id: number, count: number) => { removed += count; return count; },
+      sendTextBubble: () => {},
+    } as unknown as Player;
+
+    try {
+      const block = { x: 3, y: 4, fg: 2000, displayBlock: { displayedItem: 0 } } as TileData;
+      const tile = new DisplayBlockTile(world, block);
+      const displayed = await tile.onItemPlace(player, {
+        id: 1782,
+        name: "Dragon of Legend",
+        flags: BlockFlags.UNTRADEABLE,
+        type: ActionTypes.FOREGROUND,
+      } as ItemDefinition);
+      expect(displayed).toBe(true);
+      expect(block.displayBlock?.displayedItem).toBe(1782);
+      expect(removed).toBe(1);
+    } finally {
+      update.mockRestore();
+    }
+  });
+});
+
 describe("command input boundaries", () => {
+  test("wiki opens for basic players and punch effects resolve from worn items", async () => {
+    expect(canUseCommand({ role: PLAYER_ROLE.BASIC } as Player, commands.get("wiki")!)).toBe(true);
+    let dialog = "";
+    const player = {
+      id: "wiki-basic-test",
+      role: PLAYER_ROLE.BASIC,
+      variants: { sendOnDialogRequest: (value: string) => { dialog = value; } },
+    } as unknown as Player;
+    await executeCommand(player, "wiki");
+    expect(dialog).toContain("wiki_search");
+    expect(PUNCH_EFFECT_BY_ITEM[1782]).toBe(21);
+    expect(getWornPunchEffect([0, 1782])).toBe(21);
+  });
+
   test.each([Buffer.from([0x03, 0x71]), Buffer.from([0xff, 0x71]), Buffer.from([0, 0x71])])("stops at a corrupt suffix before it joins printable junk to the query", (suffix) => {
     const packet = Buffer.concat([Buffer.from([2, 0, 0, 0]), Buffer.from("action|input\ntext|/find Café Egg"), suffix]);
     expect(new TextParser(decodeTextPacket(packet)).get("text")).toBe("/find Café Egg");
@@ -92,6 +194,7 @@ describe("command input boundaries", () => {
     expect(recovered.matches.map((item) => item.id)).toEqual([2, 4]);
     expect(searchItemNames(definitions, "DirtQQ").matches).toHaveLength(0);
     expect(searchItemNames(definitions, "DirtQ", true).matches.map((item) => item.id)).toEqual([3]);
+    expect(searchItemNames(definitions, "Dirt", false, true).matches.map((item) => item.id)).toEqual([2, 4, 3]);
   });
   test.each(["\0junk", "\r\njunk", "\njunk", "\u007f\u0081\u200b\ufeff", "`o"])("cleans the suffix %j from find arguments", async (suffix) => {
     const original = commands.get("find")!;

@@ -9,25 +9,48 @@ import { LockPermission } from "../constants";
 import { Tile } from "../tile";
 import type { DroppedItem } from "../types";
 
-interface MatchedCombineRecipe {
+export interface MatchedCombineRecipe {
   resultId: number;
   resultAmount: number;
   ingredients: ReadonlyArray<{ id: number; amount: number }>;
 }
 
-/**
- * Finds a 3-ingredient combine recipe matching the 3 distinct item IDs on the tile.
- * Checks explicit recipes (such as E-Z Cook Oven recipes) first, then falls back
- * to `.cache/wiki.json` (`recipe.combine`).
- */
-function findCombineRecipeByIds(ingredientIds: readonly number[]): MatchedCombineRecipe | undefined {
-  if (ingredientIds.length !== 3) return undefined;
+const wikiRecipesByIngredients = new Collection<string, MatchedCombineRecipe>();
+let indexedWikiItemCount = -1;
+
+function ingredientKey(ids: Iterable<number>): string {
+  return [...ids].sort((a, b) => a - b).join(":");
+}
+
+function indexWikiRecipes(): void {
+  if (indexedWikiItemCount === itemsWiki.size) return;
+  wikiRecipesByIngredients.clear();
+
+  for (const info of itemsWiki.values()) {
+    const combine = info.recipe?.combine;
+    if (!combine?.items.length || combine.items.some((ingredient) => ingredient.id === info.id)) continue;
+    const uniqueIds = new Set(combine.items.map((ingredient) => ingredient.id));
+    if (uniqueIds.size < 2 || uniqueIds.size > 3) continue;
+    const key = ingredientKey(uniqueIds);
+    if (!wikiRecipesByIngredients.has(key)) {
+      wikiRecipesByIngredients.set(key, {
+        resultId: info.id,
+        resultAmount: combine.resultAmount || 1,
+        ingredients: combine.items,
+      });
+    }
+  }
+
+  indexedWikiItemCount = itemsWiki.size;
+}
+
+/** Looks up explicit machine recipes first, then indexed wiki-combiner recipes. */
+export function findCombineRecipeByIds(ingredientIds: readonly number[]): MatchedCombineRecipe | undefined {
+  if (ingredientIds.length < 2 || ingredientIds.length > 3) return undefined;
+  const key = ingredientKey(ingredientIds);
 
   for (const explicit of EXPLICIT_COMBINE_RECIPES) {
-    if (
-      explicit.items.length === 3 &&
-      explicit.items.every((req) => ingredientIds.includes(req.id))
-    ) {
+    if (ingredientKey(explicit.items.map((item) => item.id)) === key) {
       return {
         resultId: explicit.resultId,
         resultAmount: explicit.resultAmount,
@@ -36,22 +59,8 @@ function findCombineRecipeByIds(ingredientIds: readonly number[]): MatchedCombin
     }
   }
 
-  for (const info of itemsWiki.values()) {
-    const combine = info.recipe?.combine;
-    if (!combine || combine.items.length !== 3) continue;
-    // Ignore wiki scrape artifacts where the output item lists itself as an input
-    if (combine.items.some((i) => i.id === info.id)) continue;
-
-    if (combine.items.every((req) => ingredientIds.includes(req.id))) {
-      return {
-        resultId: info.id,
-        resultAmount: combine.resultAmount || 1,
-        ingredients: combine.items,
-      };
-    }
-  }
-
-  return undefined;
+  indexWikiRecipes();
+  return wikiRecipesByIngredients.get(key);
 }
 
 /**
@@ -67,9 +76,10 @@ export class ChemicalCombinerTile extends Tile {
   public override async onPunch(player: Player): Promise<boolean> {
     if (this.data.fg === 0) return super.onPunch(player);
 
-    const dropsOnTile = this.world.data.dropped.items.filter(
-      (d) => d.block.x === this.data.x && d.block.y === this.data.y && d.amount > 0,
-    );
+    const dropsOnTile: DroppedItem[] = [];
+    for (const drop of this.world.data.dropped.items) {
+      if (drop.block.x === this.data.x && drop.block.y === this.data.y && drop.amount > 0) dropsOnTile.push(drop);
+    }
 
     // When no items are sitting on the tile, allow normal block damage/breaking
     if (dropsOnTile.length === 0) {
@@ -93,8 +103,8 @@ export class ChemicalCombinerTile extends Tile {
       }
     }
 
-    if (grouped.size < 3) {
-      player.sendTextBubble("I need 3 ingredients!", true);
+    if (grouped.size < 2) {
+      player.sendTextBubble("I need at least 2 ingredients!", true);
       return true;
     }
 

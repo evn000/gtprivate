@@ -4,6 +4,7 @@ import { searchItemNames } from "../item/item-search";
 import { PlayerDB } from "../../database/services/player-db";
 import { items } from "../item/item-info";
 import { getItem } from "../item/item-utils";
+import { getItemInfo } from "../item/item-wiki";
 import { Variant } from "../packets/variants";
 import type { Player } from "../player";
 import { serverManager } from "../server/server-manager";
@@ -348,6 +349,94 @@ function sendFindResults(player: Player, query: string, seedsOnly: boolean): voi
   dialog.endDialog("find_item_end", "Cancel", "");
   player.variants.sendOnDialogRequest(dialog.str());
 }
+
+function sendWikiResults(player: Player, query: string): void {
+  const dialog = new DialogBuilder()
+    .defaultColor()
+    .addQuickExit()
+    .addLabelWithIcon("Item Wiki", 6016, "big")
+    .addSmallText("Search an item to view its description and recipes.")
+    .addSpacer("small");
+  const result = searchItemNames(items.meta.items.values(), query, false, true);
+  if (result.corrected) dialog.addSmallText(`No exact matches; showing results for: ${result.query}`);
+  for (const item of result.matches) {
+    const id = item.id!;
+    dialog.addButtonWithIcon(`wiki_item_${id}`, id, item.name ?? String(id), "staticBlueFrame", id);
+  }
+  if (!result.matches.length) dialog.addSmallText("`4No items found.``");
+  dialog.endDialog("wiki_results", "Close", "");
+  player.variants.sendOnDialogRequest(dialog.str());
+}
+
+function sendWikiItem(player: Player, itemId: number): void {
+  const item = getItem(itemId);
+  if (!item) return player.variants.sendOnConsoleMessage("`4Item not found.``");
+
+  const info = getItemInfo(itemId);
+  const dialog = new DialogBuilder()
+    .defaultColor()
+    .addQuickExit()
+    .addLabelWithIcon(item.name ?? `Item #${itemId}`, itemId, "big")
+    .addSmallText(`Item ID: ${itemId}`)
+    .addSpacer("small");
+
+  const description = info?.desc?.trim();
+  dialog.addTextBox(description && description !== "No info." ? description : "No description is available for this item.");
+
+  const combine = info?.recipe?.combine;
+  if (combine?.items.length) {
+    dialog.addSpacer("small").addSmallText("`wChemical Combiner recipe``");
+    dialog.addSmallText(combine.items.map(({ id, amount }) => {
+      const seedId = id > 0 && id % 2 === 0 ? id + 1 : id;
+      const seedName = getItem(seedId)?.name ?? getItem(id)?.name ?? `Item #${id}`;
+      return `${amount} ${seedName}`;
+    }).join(" + "));
+    dialog.addSmallText(`Produces ${combine.resultAmount || 1} ${item.name ?? `Item #${itemId}`}.`);
+  } else if (info?.recipe?.splice?.length) {
+    const seedNames = info.recipe.splice
+      .filter((id) => id > 0)
+      .map((id) => getItem(id)?.name ?? `Seed #${id}`);
+    if (seedNames.length) {
+      dialog.addSpacer("small").addSmallText("`wSplice recipe``");
+      dialog.addSmallText(seedNames.join(" + "));
+    }
+  } else {
+    dialog.addSmallText("No recipe is listed in the wiki data.");
+  }
+
+  dialog.endDialog("wiki_item_end", "Close", "");
+  player.variants.sendOnDialogRequest(dialog.str());
+}
+
+registerCommand({
+  name: "wiki",
+  description: "Search every item and view its wiki description and recipes.",
+  usage: "/wiki [item name]",
+  cooldown: 2,
+  execute(player, args) {
+    if (args.length) return sendWikiResults(player, args.join(" "));
+    const dialog = new DialogBuilder()
+      .defaultColor()
+      .addLabelWithIcon("Item Wiki", 6016, "big")
+      .addInputBox("wiki_item_name", "Search all items:", "", 30)
+      .addQuickExit()
+      .endDialog("wiki_search", "Cancel", "Search");
+    player.variants.sendOnDialogRequest(dialog.str());
+  },
+});
+
+registerDialog("wiki_search", (player, action) => {
+  const query = action.get("wiki_item_name");
+  if (query) sendWikiResults(player, query);
+});
+
+registerDialog("wiki_results", (player, action) => {
+  const selected = /^wiki_item_(\d+)$/.exec(action.get("buttonClicked"));
+  if (!selected) return;
+  sendWikiItem(player, Number.parseInt(selected[1]!, 10));
+});
+
+registerDialog("wiki_item_end", () => {});
 
 registerCommand({
   name: "find",

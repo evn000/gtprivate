@@ -6,7 +6,7 @@ import { getItem } from "../../item/item-utils";
 import { isRestrictedItem } from "../../item/item-restrictions";
 import type { Player } from "../../player";
 import { Tile } from "../tile";
-import { ActionTypes, BlockFlags, LockPermission, TileExtraTypes, TileFlags } from "../constants";
+import { ActionTypes, LockPermission, TileExtraTypes, TileFlags } from "../constants";
 
 /** Screen Door: displaying it is a classic scam, the client refuses it too. */
 const SCREEN_DOOR_ID = 858;
@@ -143,7 +143,7 @@ export class DisplayBlockTile extends Tile {
       player.sendTextBubble("This area must be locked to put your item on display!", false);
       return false;
     }
-    if (ownerId !== player.playerId) {
+    if (ownerId !== player.playerId && !player.isDeveloper) {
       player.sendTextBubble("Only the block's owner can place items in it.", false);
       return false;
     }
@@ -159,8 +159,8 @@ export class DisplayBlockTile extends Tile {
       player.sendTextBubble("Don't be a scammer.", false);
       return false;
     }
-    if (((item.flags ?? 0) & BlockFlags.UNTRADEABLE) || isRestrictedItem(itemId)) {
-      player.sendTextBubble("You can't display untradeable items.", false);
+    if (isRestrictedItem(itemId)) {
+      player.sendTextBubble("This item cannot be displayed.", false);
       return false;
     }
     if (!player.inventory.hasItem(itemId)) return false;
