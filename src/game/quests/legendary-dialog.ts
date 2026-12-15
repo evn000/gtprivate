@@ -1,9 +1,11 @@
 import { DialogBuilder } from "../../utils/dialog-builder";
-import { registerDialog, tileFromDialog } from "../network/dialog-handler";
+import { getItem } from "../item/item-utils";
+import { items } from "../item/item-info";
 import { Variant } from "../packets/variants";
+import { registerDialog, tileFromDialog } from "../network/dialog-handler";
 import type { Player } from "../player";
 import type { World } from "../world/world";
-import { LEGENDARY_PATHS, LEGENDARY_START_COST, LEGENDARY_SWITCH_COST } from "./legendary";
+import { LEGENDARY_PATHS, LEGENDARY_START_COST, LEGENDARY_SWITCH_COST, matchesQuestItemName, type QuestObjective } from "./legendary";
 
 const WIZARD = 1790;
 type WizardSession = { world: World; x: number; y: number; pending?: { index: number; previous: number | null } };
@@ -18,10 +20,10 @@ function menu(player: Player): void {
   const dialog = new DialogBuilder().defaultColor().embed("tilex", session.x).embed("tiley", session.y)
     .addLabelWithIcon("`6Legendary Wizard``", WIZARD, "big")
     .addTextBox(active === null
-      ? "Choose one legendary journey. Complete 10 quests to earn its reward."
+      ? "Choose a legendary journey and complete its listed objectives to claim the reward."
       : "Choose a new journey only if you are ready to abandon your current progress.")
     .addLabelWithIcon(`${active === null ? "Start" : "Switch"} cost: ${cost.toLocaleString()} gems`, 112, "small")
-    .addSmallText(active === null ? "The start fee is separate from any gems required by quests." : "Switching resets both journeys to quest 1. Earned rewards stay yours.")
+    .addSmallText(active === null ? "The start fee is separate from quest payments." : "Switching resets the current journey; previously earned rewards stay yours.")
     .addSpacer("small");
   LEGENDARY_PATHS.forEach((path, index) => {
     const progress = player.quests.legendary.paths[index]!;
@@ -41,34 +43,60 @@ function showPath(player: Player): void {
   const progress = player.quests.legendary.paths[index]!;
   const dialog = new DialogBuilder().defaultColor().embed("tilex", session.x).embed("tiley", session.y)
     .addLabelWithIcon(`\`6${path.name}\`\``, path.reward ?? WIZARD, "big");
-  if (progress.stage === 10) {
-    dialog.addTextBox(progress.claimed || progress.rewarded ? "Journey complete. You already earned this reward." : "All 10 quests complete! Your reward is ready.");
-    if (!progress.claimed && !progress.rewarded) dialog.addButtonWithIcon("claim", path.reward ?? WIZARD, "Claim your reward");
+  if (progress.stage >= path.quests.length) {
+    dialog.addTextBox(progress.claimed || progress.rewarded ? "Journey complete. The reward has already been claimed." : "All objectives complete. Your reward is ready.");
+    if (path.rewardName === "Legendary Title") {
+      dialog.addSmallText("Claiming this journey grants the Legendary Title.");
+      if (!progress.claimed && !progress.rewarded) dialog.addButtonWithIcon("claim", WIZARD, "Claim Legendary Title");
+    } else if (path.reward === null || !getItem(path.reward)) {
+      dialog.addSmallText(`${path.rewardName} (item ID ${path.reward ?? "unknown"}) is not available in the loaded item database, so this reward cannot currently be claimed.`);
+    } else if (!progress.claimed && !progress.rewarded) {
+      dialog.addButtonWithIcon("claim", path.reward, `Claim ${path.rewardName}`);
+    }
   } else {
-    const requirement = path.quests[progress.stage]!;
-    dialog.addLabel(`\`wQuest ${progress.stage + 1} / 10\`\``, "small")
-      .addSmallText("Complete every objective below to unlock the next quest.");
-    const descriptions = {
-      blocks: { text: "Break blocks", icon: 2, hint: "Punch and destroy any non-seed block." },
-      seeds: { text: "Plant seeds", icon: 3, hint: "Plant any seed in an empty tile." },
-      gems: { text: "Pay gems to the wizard", icon: 112, hint: "Enter an amount below and press Pay gems. These gems are spent." },
-    };
-    for (const metric of ["blocks", "seeds", "gems"] as const) {
-      const needed = requirement[metric];
-      if (!needed) continue;
-      const detail = descriptions[metric];
-      dialog.addSpacer("small")
-        .addLabelWithIcon(`${detail.text}: ${progress[metric].toLocaleString()} / ${needed.toLocaleString()}`, detail.icon, "small")
-        .addSmallText(detail.hint);
+    const objective = path.quests[progress.stage]!;
+    dialog.addLabel(`\`wObjective ${progress.stage + 1} / ${path.quests.length}\`\``, "small")
+      .addSmallText(objective.description)
+      .addLabelWithIcon(`Progress: ${progress.value.toLocaleString()} / ${objective.target.toLocaleString()}`, 112, "small");
+    if (objective.kind === "deliver") {
+      const itemId = resolveObjectiveItemId(objective);
+      if (!itemId) {
+        dialog.addSmallText(`Required item ${objective.itemName} is not in the loaded item database, so this objective cannot be completed.`);
+      } else {
+        dialog.addSmallText(`You have ${player.inventory.getAmount(findObjectiveItemId(player, objective))} ${objective.itemName} in your backpack.`)
+          .addInputBox("deliver_amount", "Amount to deliver", "", 5)
+          .addButtonWithIcon("deliver_item", itemId, `Deliver ${objective.itemName}`);
+        if (objective.itemAliases?.length) dialog.addSmallText(`Accepted item-data name: ${objective.itemAliases.join(", ")}.`);
+      }
+    } else if (objective.kind === "deliver_gems") {
+      dialog.addSmallText("The Gems are spent when you submit this objective.")
+        .addInputBox("gems", "Gems to deliver", "", 9)
+        .addButtonWithIcon("contribute", 112, "Deliver Gems");
+    } else if (objective.kind === "villains" || objective.kind === "star_voyages") {
+      dialog.addSmallText("This objective needs a gameplay feature that is not implemented on this server yet; it cannot currently be completed.");
+    } else {
+      dialog.addSmallText("Progress counts automatically while you play.");
     }
-    if (requirement.gems && progress.gems < requirement.gems) {
-      dialog.addInputBox("gems", "Gems to pay", "", 9).addButtonWithIcon("contribute", 112, "Pay gems");
-    }
-    if (progress.rewarded) dialog.addSmallText("You already earned this reward; replaying will not award it again.");
   }
   dialog.addSpacer("small").addButton("paths", `Change path (${LEGENDARY_SWITCH_COST.toLocaleString()} gems)`)
     .addQuickExit().endDialog("legendary_wizard", "Close", "");
   player.variants.sendOnDialogRequest(dialog.str());
+}
+
+function resolveObjectiveItemId(objective: QuestObjective): number {
+  for (const item of items.meta.items.values()) {
+    if (item.name && matchesQuestItemName(objective, item.name)) return item.id ?? 0;
+  }
+  return 0;
+}
+
+function findObjectiveItemId(player: Player, objective: QuestObjective): number {
+  for (const [id, count] of player.inventory.items) {
+    if (count <= 0) continue;
+    const itemName = getItem(id)?.name;
+    if (itemName && matchesQuestItemName(objective, itemName)) return id;
+  }
+  return 0;
 }
 
 function confirmPath(player: Player, index: number): void {
@@ -82,15 +110,14 @@ function confirmPath(player: Player, index: number): void {
     .addTextBox(`${previous === null ? "Start" : "Switch to"} ${LEGENDARY_PATHS[index]!.name}?`)
     .addLabelWithIcon(`Cost: ${cost.toLocaleString()} gems`, 112, "small")
     .addTextBox(previous === null
-      ? "This fee starts your journey. Quest gem payments are separate."
-      : "Warning: your current journey and the new journey reset to quest 1. Previously paid gems are not refunded.")
-    .addSmallText("Rewards you have already claimed remain yours and cannot be earned twice.")
+      ? "This fee starts your journey. Any Gems required by objectives are paid separately."
+      : "Your current progress resets. Rewards already claimed remain yours.")
     .addButtonWithIcon("confirm_path", 112, `Confirm and pay ${cost.toLocaleString()} gems`)
     .addButton("paths", "Cancel").addQuickExit().endDialog("legendary_wizard", "Close", "");
   player.variants.sendOnDialogRequest(dialog.str());
 }
 
-/** Opens a public wizard menu while binding its returns to the actual tile. */
+/** Opens the wizard menu, bound to the actual block to reject stale dialog returns. */
 export function openLegendaryWizard(player: Player, world: World, x: number, y: number): void {
   sessions.set(player, { world, x, y });
   if (player.quests.legendary.active === null) menu(player);
@@ -104,9 +131,10 @@ registerDialog("legendary_wizard", async (player, action) => {
   const clicked = action.get("buttonClicked");
   if (clicked === "paths") return menu(player);
   if (clicked === "back") return player.quests.legendary.active === null ? menu(player) : showPath(player);
-  const match = /^path_([0-5])$/.exec(clicked);
+  const match = /^path_(\d+)$/.exec(clicked);
   if (match) {
     const index = Number(match[1]);
+    if (index < 0 || index >= LEGENDARY_PATHS.length) return;
     if (index === player.quests.legendary.active) return showPath(player);
     return confirmPath(player, index);
   }
@@ -116,7 +144,7 @@ registerDialog("legendary_wizard", async (player, action) => {
     if (!pending || pending.previous !== player.quests.legendary.active) return;
     const result = player.quests.selectLegendary(pending.index);
     if (result === "insufficient") {
-      player.sendTextBubble("Not enough gems for this legendary path.");
+      player.sendTextBubble("Not enough Gems for this legendary path.");
       return menu(player);
     }
     if (result !== "selected") return;
@@ -124,7 +152,7 @@ registerDialog("legendary_wizard", async (player, action) => {
       await player.saveToDatabase();
     } catch {
       player.scheduleInventorySave();
-      player.sendTextBubble("Unable to save your path yet. Your server will retry saving it.");
+      player.sendTextBubble("Unable to save your path yet. The server will retry.");
     }
     return showPath(player);
   }
@@ -132,30 +160,62 @@ registerDialog("legendary_wizard", async (player, action) => {
   if (index === null) return;
   const progress = player.quests.legendary.paths[index]!;
   const path = LEGENDARY_PATHS[index]!;
-  if (clicked === "contribute") {
+  const objective = path.quests[progress.stage];
+  if (!objective) return;
+  if (clicked === "deliver_item" && objective.kind === "deliver") {
+    const raw = action.get("deliver_amount");
+    if (!/^[1-9]\d{0,4}$/.test(raw)) return showPath(player);
+    const requested = Number(raw);
+    const itemId = findObjectiveItemId(player, objective);
+    const amount = Math.min(requested, objective.target - progress.value);
+    if (!itemId || !Number.isSafeInteger(amount) || amount <= 0 || player.inventory.getAmount(itemId) < amount) {
+      player.sendTextBubble(`You do not have enough ${objective.itemName} for that delivery.`);
+      return showPath(player);
+    }
+    const itemName = getItem(itemId)?.name ?? "";
+    if (player.removeItemInven(itemId, amount) !== amount) return showPath(player);
+    if (player.quests.recordLegendary("deliver", amount, itemName) !== amount) {
+      player.addItemInven(itemId, amount);
+      return showPath(player);
+    }
+    await player.saveToDatabase();
+    return showPath(player);
+  }
+  if (clicked === "contribute" && objective.kind === "deliver_gems") {
     const raw = action.get("gems");
     if (!/^[1-9]\d{0,8}$/.test(raw)) return showPath(player);
     const amount = Number(raw);
-    const remaining = (path.quests[progress.stage]?.gems ?? 0) - progress.gems;
+    const remaining = objective.target - progress.value;
     if (!Number.isSafeInteger(amount) || amount > remaining || amount > player.gems) {
-      player.sendTextBubble("Invalid contribution or insufficient gems.");
+      player.sendTextBubble("Invalid payment or insufficient Gems.");
       return showPath(player);
     }
-    if (player.quests.recordLegendary("gems", amount) !== amount) return;
+    if (player.quests.recordLegendaryPayment(amount) < amount) return showPath(player);
     player.setGems(player.gems - amount);
     await player.saveToDatabase();
     return showPath(player);
   }
-  if (clicked === "claim" && progress.stage === 10 && !progress.claimed && !progress.rewarded) {
-    if (path.reward !== null && (!player.inventory.canAddItem(path.reward) || player.addItemInven(path.reward, 1) !== 1)) {
-      player.sendTextBubble("Make room in your backpack before claiming your reward.");
+  if (clicked === "claim" && progress.stage === path.quests.length && !progress.claimed && !progress.rewarded) {
+    if (path.rewardName === "Legendary Title" && path.reward === null) {
+      progress.claimed = true;
+      progress.rewarded = true;
+      await player.saveToDatabase();
+      if (player.world) player.world.broadcastVariant(Variant.from({ netID: player.netID }, "OnNameChanged", player.formattedName));
+      player.variants.sendOnConsoleMessage("\`2You claimed the Legendary Title!\`\`");
+      return showPath(player);
+    }
+    if (path.reward === null || !getItem(path.reward)) {
+      player.sendTextBubble(`${path.rewardName} is not present in the loaded item database.`);
+      return showPath(player);
+    }
+    if (!player.inventory.canAddItem(path.reward) || player.addItemInven(path.reward, 1) !== 1) {
+      player.sendTextBubble("Make room in your backpack before claiming the reward.");
       return showPath(player);
     }
     progress.claimed = true;
     progress.rewarded = true;
     await player.saveToDatabase();
-    if (path.reward === null && player.world) player.world.broadcastVariant(Variant.from({ netID: player.netID }, "OnNameChanged", player.formattedName));
-    player.variants.sendOnConsoleMessage(`\`2You claimed ${path.name}!\`\``);
-    showPath(player);
+    player.variants.sendOnConsoleMessage(`\`2You claimed ${path.rewardName}!\`\``);
+    return showPath(player);
   }
 });

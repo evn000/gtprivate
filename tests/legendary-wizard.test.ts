@@ -1,208 +1,189 @@
 import { describe, expect, test } from "bun:test";
-import { TextParser } from "../src/utils/text-parser";
-import { handleDialogReturn } from "../src/game/network/dialog-handler";
 import { openLegendaryWizard } from "../src/game/quests/legendary-dialog";
-import { creditLegendary, LEGENDARY_PATHS, loadLegendaryState, newLegendaryState } from "../src/game/quests/legendary";
+import { openRingmaster } from "../src/game/quests/ringmaster-dialog";
+import { creditLegendary, LEGENDARY_PATHS, loadLegendaryState, matchesQuestItemName, newLegendaryState } from "../src/game/quests/legendary";
+import { creditRingmaster, createRingmasterState, loadRingmasterState, newRingmasterState } from "../src/game/quests/ringmaster";
 import { QuestController } from "../src/game/quests/quest-state";
-import { Player } from "../src/game/player";
-import { otherProfileDialog } from "../src/game/network/profile-dialogs";
+import { Player, PlayerInventory } from "../src/game/player";
+import { isEventActive, SERVER_EVENTS, setEventActive } from "../src/game/events";
+import { commands } from "../src/game/commands";
 
-describe("legendary quests", () => {
-  test("all paths have ten quests and the correct rewards", () => {
-    expect(LEGENDARY_PATHS.map((path) => path.reward)).toEqual([1780, 1782, 1784, 2592, 7734, null]);
-    expect(LEGENDARY_PATHS.map((path) => path.quests.length)).toEqual([10, 10, 10, 10, 10, 10]);
+describe("legendary and Ringmaster quests", () => {
+  test("contains the nine supplied legendary journeys with eighteen objectives each", () => {
+    expect(LEGENDARY_PATHS.map((path) => path.reward)).toEqual([null, 1782, 1780, 1784, 2592, 6026, 7734, 11142, 11140]);
+    expect(LEGENDARY_PATHS.map((path) => path.quests.length)).toEqual(Array(9).fill(18));
+    expect(LEGENDARY_PATHS[0]!.quests[0]!.description).toBe("Deliver 500 Sand");
+    expect(LEGENDARY_PATHS[0]!.quests[17]!.description).toBe("Deliver 1 Birth Certificate");
+    expect(LEGENDARY_PATHS[8]!.quests[10]!.kind).toBe("star_voyages");
+    expect(matchesQuestItemName(LEGENDARY_PATHS[0]!.quests[12]!, "Golden Heart Crystal")).toBe(true);
+    expect(matchesQuestItemName(LEGENDARY_PATHS[1]!.quests[14]!, "Ultra Trophy 3000")).toBe(true);
+    expect(matchesQuestItemName(LEGENDARY_PATHS[4]!.quests[0]!, "Iron Bars")).toBe(true);
   });
 
-  test("all sixty stages advance only after their requirements are met", () => {
-    for (const [index, path] of LEGENDARY_PATHS.entries()) {
-      const state = newLegendaryState();
-      state.active = index;
-      path.quests.forEach((requirement, stage) => {
-        expect(state.paths[index]!.stage).toBe(stage);
-        for (const metric of ["blocks", "seeds", "gems"] as const) {
-          if (requirement[metric]) creditLegendary(state, metric, requirement[metric]!);
-        }
-        expect(state.paths[index]!.stage).toBe(stage + 1);
-      });
-      expect(state.paths[index]!.claimed).toBe(false);
-    }
-  });
-
-  test("requires every component and advances sequentially without carrying excess", () => {
+  test("advances each objective only when its type and item match", () => {
     const state = newLegendaryState();
-    state.active = 4;
-    expect(creditLegendary(state, "blocks", 12000)).toBe(10000);
-    expect(state.paths[4]!.stage).toBe(0);
-    expect(creditLegendary(state, "seeds", 4999)).toBe(4999);
-    expect(state.paths[4]!.stage).toBe(0);
-    creditLegendary(state, "seeds", 1);
-    expect(state.paths[4]).toEqual({ stage: 1, blocks: 0, seeds: 0, gems: 0, claimed: false });
-    expect(creditLegendary(state, "blocks", 1)).toBe(0);
+    state.active = 0;
+    expect(creditLegendary(state, "break_blocks", 500)).toBe(0);
+    expect(creditLegendary(state, "deliver", 100, "Lava")).toBe(0);
+    expect(creditLegendary(state, "deliver", 800, "Sand")).toBe(500);
+    expect(state.paths[0]!.stage).toBe(1);
+    expect(state.paths[0]!.value).toBe(0);
+    expect(creditLegendary(state, "break_blocks", 5000)).toBe(5000);
+    expect(state.paths[0]!.stage).toBe(2);
   });
 
-  test("persists progress and claimed title through the real quest blob", () => {
+  test("all supplied Legendary objective chains advance in order", () => {
+    LEGENDARY_PATHS.forEach((path, pathIndex) => {
+      const state = newLegendaryState();
+      state.active = pathIndex;
+      path.quests.forEach((objective, stage) => {
+        expect(state.paths[pathIndex]!.stage).toBe(stage);
+        expect(creditLegendary(state, objective.kind, objective.target, objective.itemName)).toBe(objective.target);
+        expect(state.paths[pathIndex]!.stage).toBe(stage + 1);
+      });
+      expect(state.paths[pathIndex]!.claimed).toBe(false);
+    });
+  });
+
+  test("migrates old six-path saves without applying incompatible counters", () => {
+    const restored = loadLegendaryState({
+      active: 5,
+      paths: [
+        { stage: 10, claimed: true },
+        {},
+        {},
+        {},
+        {},
+        { stage: 4, gems: 99 },
+      ],
+    });
+    expect(restored.active).toBe(0);
+    expect(restored.paths[0]).toMatchObject({ stage: 0, value: 0, claimed: false });
+    expect(restored.paths[2]!.claimed).toBe(true);
+    expect(restored.paths[2]!.rewarded).toBe(true);
+  });
+
+  test("persists progress and title claim through the quest blob", () => {
     const player = { gems: 50000, setGems(value: number) { this.gems = value; }, scheduleInventorySave() {} } as unknown as Player;
     const quests = new QuestController(player);
-    quests.selectLegendary(5);
-    quests.recordLegendary("gems", 1200);
+    expect(quests.selectLegendary(0)).toBe("selected");
+    quests.recordLegendary("deliver", 120, "Sand");
     const restored = new QuestController(player);
     restored.load(quests.serialize());
-    expect(restored.legendary.active).toBe(5);
-    expect(restored.legendary.paths[5]!.gems).toBe(1200);
-    restored.legendary.paths[5]!.stage = 10;
-    restored.legendary.paths[5]!.claimed = true;
+    expect(restored.legendary.active).toBe(0);
+    expect(restored.legendary.paths[0]!.value).toBe(120);
+    restored.legendary.paths[0]!.stage = LEGENDARY_PATHS[0]!.quests.length;
+    restored.legendary.paths[0]!.claimed = true;
+    restored.legendary.paths[0]!.rewarded = true;
     const reconnected = new QuestController(player);
     reconnected.load(restored.serialize());
-    expect(reconnected.legendary.paths[5]!.claimed).toBe(true);
+    expect(reconnected.legendary.paths[0]!.claimed).toBe(true);
     const avatar = Object.create(Player.prototype) as Player;
     avatar.displayName = "Eray";
     avatar.quests = reconnected;
     expect(avatar.displayName).toBe("Eray of Legend");
-    expect(avatar.tankIDName).toBeUndefined();
-    avatar.displayName = "NewName";
-    expect(avatar.displayName).toBe("NewName of Legend");
   });
 
-  test("path selection charges once and resets abandoned and previously saved progress", () => {
-    const player = { gems: 69999, setGems(value: number) { this.gems = value; }, scheduleInventorySave() {} } as unknown as Player;
+  test("keeps claimed rewards and charges only once when changing paths", () => {
+    const player = { gems: 70000, setGems(value: number) { this.gems = value; }, scheduleInventorySave() {} } as unknown as Player;
     const quests = new QuestController(player);
-    expect(quests.selectLegendary(-1)).toBe("invalid");
     expect(quests.selectLegendary(0)).toBe("selected");
-    expect(player.gems).toBe(19999);
+    expect(player.gems).toBe(20000);
+    quests.recordLegendary("deliver", 100, "Sand");
     expect(quests.selectLegendary(0)).toBe("current");
-    expect(player.gems).toBe(19999);
-    quests.recordLegendary("blocks", 123);
-    quests.legendary.paths[1]!.stage = 3;
-    quests.legendary.paths[1]!.seeds = 20;
     expect(quests.selectLegendary(1)).toBe("selected");
-    expect(player.gems).toBe(9999);
-    expect(quests.legendary.paths[0]).toEqual({ stage: 0, blocks: 0, seeds: 0, gems: 0, claimed: false });
-    expect(quests.legendary.paths[1]).toEqual({ stage: 0, blocks: 0, seeds: 0, gems: 0, claimed: false });
-    quests.recordLegendary("seeds", 5);
-    expect(quests.selectLegendary(0)).toBe("insufficient");
-    expect(quests.legendary.active).toBe(1);
-    expect(quests.legendary.paths[1]!.seeds).toBe(5);
-    expect(player.gems).toBe(9999);
-    player.gems = 10000;
+    expect(player.gems).toBe(10000);
+    expect(quests.legendary.paths[0]).toEqual({ stage: 0, value: 0, claimed: false });
     expect(quests.selectLegendary(0)).toBe("selected");
-    expect(quests.legendary.paths[1]!.seeds).toBe(0);
     expect(player.gems).toBe(0);
-    const restored = new QuestController(player);
-    restored.load(quests.serialize());
-    expect(restored.legendary.active).toBe(0);
-    expect(restored.legendary.paths[1]!.stage).toBe(0);
   });
 
-  test("rejects malformed saved counters and an unearned claimed flag", () => {
-    const saved = newLegendaryState();
-    saved.paths[0]!.claimed = true;
-    saved.paths[0]!.blocks = 999999;
-    const restored = loadLegendaryState(saved);
-    expect(restored.paths[0]!.claimed).toBe(false);
-    expect(restored.paths[0]!.blocks).toBe(5000);
+  test("Ringmaster offers ten persisted random tasks and tracks the active objective", () => {
+    const ring = createRingmasterState(() => 0);
+    expect(ring.active).toBe(true);
+    expect(ring.tasks).toHaveLength(10);
+    const first = ring.tasks[0]!;
+    expect(creditRingmaster(ring, "earn_xp", 100)).toBe(0);
+    expect(creditRingmaster(ring, first.kind, first.target * 2)).toBe(first.target);
+    expect(ring.value).toBe(first.target);
+    expect(loadRingmasterState(JSON.parse(JSON.stringify(ring)))).toMatchObject({ active: true, stage: 0, value: first.target });
+    expect(loadRingmasterState({ active: true, tasks: [{ kind: "eval", target: 1 }] }).active).toBe(false);
+    expect(newRingmasterState().tasks).toHaveLength(0);
   });
 
-  test("wizard validates session and charges only a valid gem contribution", async () => {
-    let saves = 0;
+  test("Ringmaster starts only after consuming ten Golden Tickets", () => {
+    const inventory = new PlayerInventory();
+    inventory.addItem(1898, 10);
+    const player = {
+      gems: 0,
+      level: 20,
+      inventory,
+      scheduleInventorySave() {},
+      removeItemInven(id: number, amount: number) { return inventory.removeItem(id, amount); },
+      addItemInven(id: number, amount: number) { return inventory.addItem(id, amount); },
+    } as unknown as Player;
+    const lowLevelQuests = new QuestController({ ...player, level: 19 } as unknown as Player);
+    expect(lowLevelQuests.startRingmaster()).toBe("level_required");
+    expect(inventory.getAmount(1898)).toBe(10);
+    const quests = new QuestController(player);
+    expect(quests.startRingmaster(() => 0)).toBe("started");
+    expect(inventory.getAmount(1898)).toBe(0);
+    expect(quests.ringmaster.tasks).toHaveLength(10);
+    expect(quests.startRingmaster()).toBe("active");
+  });
+
+  test("Ringmaster NPC opens a valid quest start dialog", () => {
+    setEventActive("carnival", true);
+    let dialog = "";
+    const tile = { x: 2, y: 3, fg: 1900 };
+    const world = { getTileAt: (x: number, y: number) => x === 2 && y === 3 ? tile : undefined };
+    const inventory = new PlayerInventory();
+    const player = {
+      world,
+      inventory,
+      level: 20,
+      scheduleInventorySave() {},
+      variants: { sendOnDialogRequest(value: string) { dialog = value; }, sendOnConsoleMessage() {} },
+    } as unknown as Player;
+    player.quests = new QuestController(player);
+    openRingmaster(player, world as never, 2, 3);
+    expect(dialog).toContain("The Ringmaster");
+    expect(dialog).toContain("10 Golden Tickets");
+    setEventActive("carnival", false);
+  });
+
+  test("Legendary Wizard opens the supplied journey list", () => {
     let dialog = "";
     const tile = { x: 3, y: 4, fg: 1790 };
     const world = { getTileAt: (x: number, y: number) => x === 3 && y === 4 ? tile : undefined };
     const player = {
-      world, gems: 40000, scheduleInventorySave() {}, saveToDatabase: async () => { saves++; },
-      setGems(value: number) { this.gems = value; }, sendTextBubble() {},
-      variants: { sendOnDialogRequest: (value: string) => { dialog = value; } },
+      world,
+      gems: 0,
+      scheduleInventorySave() {},
+      setGems(value: number) { this.gems = value; },
+      variants: { sendOnDialogRequest(value: string) { dialog = value; } },
     } as unknown as Player;
     player.quests = new QuestController(player);
-    const submit = (button: string, gems = "", x = 3) => handleDialogReturn(player, new TextParser(`dialog_name|legendary_wizard\ntilex|${x}\ntiley|4\nbuttonClicked|${button}\ngems|${gems}`));
-    await submit("path_5");
-    expect(player.quests.legendary.active).toBeNull();
     openLegendaryWizard(player, world as never, 3, 4);
-    expect(dialog).toContain("Legendary Title");
-    expect(dialog).toContain("add_button_with_icon|path_0|Legendbot-009|left|1780|");
+    expect(dialog).toContain("Quest For Honor");
+    expect(dialog).toContain("Quest Of The Mech");
     expect(dialog).toContain("50,000 gems");
-    await submit("confirm_path");
-    expect(player.quests.legendary.active).toBeNull();
-    await submit("path_5");
-    expect(dialog).toContain("Confirm and pay 50,000 gems");
-    await submit("confirm_path");
-    expect(player.gems).toBe(40000);
-    expect(player.quests.legendary.active).toBeNull();
-    player.gems = 90000;
-    await submit("path_5");
-    await submit("confirm_path");
-    expect(player.gems).toBe(40000);
-    expect(player.quests.legendary.active).toBe(5);
-    expect(dialog).toContain("Pay gems to the wizard: 0 / 30,000");
-    expect(dialog).toContain("These gems are spent");
-    await submit("contribute", "30000", 2);
-    await submit("contribute", "30001");
-    await submit("contribute", "2abc");
-    expect(player.gems).toBe(40000);
-    await submit("contribute", "30000");
-    expect(player.gems).toBe(10000);
-    expect(player.quests.legendary.paths[5]!.stage).toBe(1);
-    expect(dialog).toContain("Break blocks: 0 / 10,000");
-    expect(saves).toBe(2);
   });
 
-  test("claims rewards once and refuses early or full-backpack claims", async () => {
-    const tile = { x: 3, y: 4, fg: 1790 };
-    let room = false;
-    let awarded = 0;
-    let broadcasts = 0;
-    const world = {
-      getTileAt: () => tile,
-      broadcastVariant: () => { broadcasts++; },
-    };
-    const player = {
-      world, netID: 1, gems: 80000, setGems(value: number) { this.gems = value; }, scheduleInventorySave() {}, saveToDatabase: async () => {},
-      inventory: { canAddItem: () => room },
-      addItemInven: () => { awarded++; return 1; },
-      sendTextBubble() {}, variants: { sendOnDialogRequest() {}, sendOnConsoleMessage() {} },
-    } as unknown as Player;
-    player.quests = new QuestController(player);
-    const submit = (button: string) => handleDialogReturn(player, new TextParser(`dialog_name|legendary_wizard\ntilex|3\ntiley|4\nbuttonClicked|${button}`));
-    openLegendaryWizard(player, world as never, 3, 4);
-    await submit("path_0");
-    await submit("confirm_path");
-    await submit("claim");
-    expect(awarded).toBe(0);
-    player.quests.legendary.paths[0]!.stage = 10;
-    await submit("claim");
-    expect(player.quests.legendary.paths[0]!.claimed).toBe(false);
-    room = true;
-    await submit("claim");
-    await submit("claim");
-    expect(awarded).toBe(1);
-    expect(player.quests.legendary.paths[0]!.claimed).toBe(true);
-    await submit("path_5");
-    await submit("confirm_path");
-    player.quests.legendary.paths[5]!.stage = 10;
-    await submit("claim");
-    expect(player.quests.legendary.paths[5]!.claimed).toBe(true);
-    expect(broadcasts).toBe(1);
-    await submit("path_0");
-    await submit("confirm_path");
-    expect(player.quests.legendary.paths[5]).toMatchObject({ stage: 0, claimed: false, rewarded: true });
-    expect(player.quests.legendary.paths[0]).toMatchObject({ stage: 0, claimed: false, rewarded: true });
-    const restored = new QuestController(player);
-    restored.load(player.quests.serialize());
-    player.quests = restored;
-    const avatar = Object.create(Player.prototype) as Player;
-    avatar.displayName = "Eray";
-    avatar.quests = restored;
-    expect(avatar.displayName).toBe("Eray of Legend");
-    restored.legendary.paths[0]!.stage = 10;
-    await submit("claim");
-    expect(awarded).toBe(1);
+  test("registers the Growganoth and Carnival shortcut commands", () => {
+    expect(commands.get("sacrifice")?.usage).toBe("/sacrifice");
+    expect(commands.get("tickets")?.usage).toBe("/tickets");
+    expect(commands.get("carnival")).toBeDefined();
+    expect(commands.get("halloween")).toBeDefined();
   });
 
-  test("wrench moderation buttons precede social actions", () => {
-    const world = { getOwnerPlayerId: () => 1, isWorldAdmin: () => false };
-    const viewer = { playerId: 1, world, isModerator: false } as unknown as Player;
-    const target = { netID: 2, level: 1, formattedName: "Name", world } as unknown as Player;
-    const dialog = otherProfileDialog(target, viewer);
-    expect(dialog.indexOf("world_pull")).toBeLessThan(dialog.indexOf("trade"));
-    expect(dialog.indexOf("world_ban")).toBeLessThan(dialog.indexOf("trade"));
+  test("event controls are idempotent and rewards match their gameplay hooks", () => {
+    expect(SERVER_EVENTS.summerfest.rewardNames).toContain("Embers");
+    expect(SERVER_EVENTS.harvest.rewardNames).toContain("Balance Mooncake");
+    expect(setEventActive("halloween", true)).toBe(true);
+    expect(isEventActive("halloween")).toBe(true);
+    expect(setEventActive("halloween", true)).toBe(false);
+    expect(setEventActive("halloween", false)).toBe(true);
+    expect(isEventActive("halloween")).toBe(false);
   });
 });

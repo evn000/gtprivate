@@ -82,7 +82,7 @@ export class Player {
   public tankIDName = "";
   private baseDisplayName = "";
   public get displayName(): string {
-    const title = this.quests?.legendary.paths[5];
+    const title = this.quests?.legendary.paths[0];
     return title?.claimed || title?.rewarded ? `${this.baseDisplayName} of Legend` : this.baseDisplayName;
   }
   public set displayName(value: string) {
@@ -454,6 +454,7 @@ export class Player {
   }
 
   public addGems(amount: number): void {
+    if (Number.isSafeInteger(amount) && amount > 0) this.quests?.recordProgress?.("earn_gems", amount);
     this.setGems(this.gems + amount);
   }
 
@@ -462,7 +463,7 @@ export class Player {
   }
 
   public addXp(amount: number): void {
-    if (!Number.isFinite(amount) || amount <= 0 || this.level >= MAX_LEVEL) return;
+    if (!Number.isFinite(amount) || amount <= 0) return;
 
     let finalAmount = Math.floor(amount);
     if (finalAmount === 0) return;
@@ -472,6 +473,8 @@ export class Player {
       finalAmount *= 2;
     }
 
+    this.quests?.recordProgress?.("earn_xp", finalAmount);
+    if (this.level >= MAX_LEVEL) return;
     this.xp += finalAmount;
     const previousLevel = this.level;
     while (this.level < MAX_LEVEL && this.xp >= Player.requiredXpForLevel(this.level)) {

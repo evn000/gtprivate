@@ -10,7 +10,6 @@ import type { Player } from "../player";
 import type { World } from "./world";
 import type { TileData } from "./types";
 import { ActionTypes, BlockFlags, BlockFlags2, ITEM_ID, LockPermission, TileFlags } from "./constants";
-import { tryDropEventReward } from "../events";
 
 /** Damage one fist punch deals, in the client's units. */
 const PUNCH_DAMAGE = 6;
@@ -197,16 +196,13 @@ export class Tile {
     this.onDrop(player, destroyedItemId);
     const destroyedItem = getItem(destroyedItemId);
     if (destroyedItemId && destroyedItem) player.addXp(itemXp(destroyedItem));
-    if (destroyedItem && destroyedItem.type === ActionTypes.SEED) {
-      const rarity = Math.max(0, destroyedItem.rarity ?? 0);
-      tryDropEventReward("harvest", player, this.world, Math.min(0.2, 0.02 + rarity / 1000));
-    }
     if (destroyedItemId && destroyedItem) {
-      tryDropEventReward("halloween", player, this.world);
-      tryDropEventReward("carnival", player, this.world);
+      player.quests?.recordProgress?.("break_blocks", 1);
+      if (destroyedItem.type !== ActionTypes.SEED) {
+        player.quests?.recordProgress?.("break_rarity", Math.max(0, destroyedItem.rarity ?? 0));
+      }
     }
     addRoleXp(player, "builder", 1);
-    if (destroyedItem && destroyedItem.type !== ActionTypes.SEED && player.quests.recordLegendary?.("blocks", 1)) await player.saveToDatabase();
 
     this.world.broadcast(
       GameUpdatePacket.create({

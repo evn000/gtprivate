@@ -1,5 +1,7 @@
 import { Variant } from "../packets/variants";
-import { creditLegendary, LEGENDARY_START_COST, LEGENDARY_SWITCH_COST, loadLegendaryState, newLegendaryState, type LegendaryMetric, type LegendaryState } from "./legendary";
+import { creditLegendary, LEGENDARY_START_COST, LEGENDARY_SWITCH_COST, loadLegendaryState, newLegendaryState, type QuestObjectiveKind, type LegendaryState } from "./legendary";
+import { createRingmasterState, creditRingmaster, GOLDEN_TICKET_ID, loadRingmasterState, newRingmasterState, RINGMASTER_START_TICKETS, RING_REWARD_IDS, type RingmasterState } from "./ringmaster";
+import { getItem } from "../item/item-utils";
 import type { Player } from "../player";
 import { MALADY_MOD_FORCING, ROLE_LEVELUP_GEMS, ROLE_ORDER, ROLES, roleXpRequirement, type RoleId } from "./constants";
 
@@ -23,6 +25,7 @@ export interface QuestState {
   /** Successful surgeries on real patients. */
   surgeryDone: number;
   legendary: LegendaryState;
+  ringmaster: RingmasterState;
 }
 
 /** Transient state of a patient lying in a hospital bed. */
@@ -90,7 +93,7 @@ function defaultRole(): RoleState {
 function defaultState(): QuestState {
   const roles = {} as Record<RoleId, RoleState>;
   for (const id of ROLE_ORDER) roles[id] = defaultRole();
-  return { v: 1, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, legendary: newLegendaryState() };
+  return { v: 2, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, legendary: newLegendaryState(), ringmaster: newRingmasterState() };
 }
 
 /** Today as a yyyymmdd integer, the identity of a "daily" quest. */
@@ -121,6 +124,7 @@ export class QuestController {
     try {
       const parsed = JSON.parse(raw) as Partial<QuestState>;
       this.state.legendary = loadLegendaryState(parsed.legendary);
+      this.state.ringmaster = loadRingmasterState(parsed.ringmaster);
       if (typeof parsed.dd === "number") this.state.dd = parsed.dd;
       if (typeof parsed.surgerySkill === "number") this.state.surgerySkill = Math.min(Math.max(0, Math.floor(parsed.surgerySkill)), 100);
       if (typeof parsed.surgeryDone === "number") this.state.surgeryDone = Math.max(0, Math.floor(parsed.surgeryDone));
@@ -158,7 +162,7 @@ export class QuestController {
     const reset = (pathIndex: number) => {
       const progress = this.state.legendary.paths[pathIndex]!;
       const rewarded = progress.claimed || progress.rewarded === true;
-      this.state.legendary.paths[pathIndex] = { stage: 0, blocks: 0, seeds: 0, gems: 0, claimed: false, ...(rewarded ? { rewarded: true } : {}) };
+      this.state.legendary.paths[pathIndex] = { stage: 0, value: 0, claimed: false, ...(rewarded ? { rewarded: true } : {}) };
     };
     if (this.state.legendary.active !== null) reset(this.state.legendary.active);
     reset(index);
@@ -167,10 +171,76 @@ export class QuestController {
     return "selected";
   }
 
-  public recordLegendary(metric: LegendaryMetric, amount = 1): number {
-    const credited = creditLegendary(this.state.legendary, metric, amount);
+  public recordProgress(kind: QuestObjectiveKind, amount = 1): number {
+    const legendary = creditLegendary(this.state.legendary, kind, amount);
+    const ringmaster = creditRingmaster(this.state.ringmaster, kind, amount);
+    if (legendary || ringmaster) this.player.scheduleInventorySave();
+    return legendary + ringmaster;
+  }
+
+  public recordLegendary(kind: QuestObjectiveKind, amount = 1, itemName?: string): number {
+    const credited = creditLegendary(this.state.legendary, kind, amount, itemName);
     if (credited) this.player.scheduleInventorySave();
     return credited;
+  }
+
+  public recordLegendaryPayment(amount: number): number {
+    const credited = creditLegendary(this.state.legendary, "deliver_gems", amount);
+    if (credited) this.player.scheduleInventorySave();
+    return credited;
+  }
+
+  public recordRingmasterPayment(amount: number): number {
+    const credited = creditRingmaster(this.state.ringmaster, "pay_gems", amount);
+    if (credited) this.player.scheduleInventorySave();
+    return credited;
+  }
+
+  public get ringmaster(): RingmasterState {
+    return this.state.ringmaster;
+  }
+
+  public startRingmaster(random: () => number = Math.random): "started" | "active" | "insufficient" | "level_required" {
+    if (this.state.ringmaster.active) return "active";
+    if (!Number.isFinite(this.player.level) || this.player.level < 20) return "level_required";
+    if (this.player.inventory.getAmount(GOLDEN_TICKET_ID) < RINGMASTER_START_TICKETS) return "insufficient";
+    if (this.player.removeItemInven(GOLDEN_TICKET_ID, RINGMASTER_START_TICKETS) !== RINGMASTER_START_TICKETS) return "insufficient";
+    this.state.ringmaster = createRingmasterState(random);
+    this.player.scheduleInventorySave();
+    return "started";
+  }
+
+  public advanceRingmaster(): "incomplete" | "advanced" | "full" | "reward_missing" | "rewarded" {
+    const state = this.state.ringmaster;
+    if (!state.active) return "incomplete";
+    const current = state.tasks[state.stage];
+    if (current && state.value < current.target) return "incomplete";
+    if (state.stage < state.tasks.length) {
+      state.stage++;
+      state.value = 0;
+    }
+    if (state.stage >= state.tasks.length) {
+      if (!state.rewardId) {
+        const available = RING_REWARD_IDS.filter((id) => Boolean(getItem(id)));
+        if (!available.length) return "reward_missing";
+        state.rewardId = available[Math.floor(Math.random() * available.length)]!;
+      }
+      if (!this.player.inventory.canAddItem(state.rewardId)) return "full";
+      if (this.player.addItemInven(state.rewardId, 1) !== 1) return "full";
+      state.rewarded = true;
+      state.active = false;
+      this.player.scheduleInventorySave();
+      return "rewarded";
+    }
+    this.player.scheduleInventorySave();
+    return "advanced";
+  }
+
+  public abandonRingmaster(): boolean {
+    if (!this.state.ringmaster.active) return false;
+    this.state.ringmaster = newRingmasterState();
+    this.player.scheduleInventorySave();
+    return true;
   }
 
   /** Day (yyyymmdd) the Crazy Jim delivery was last completed. */
@@ -201,6 +271,7 @@ export class QuestController {
 
   public incrementSurgeryDone(): void {
     this.state.surgeryDone++;
+    this.recordProgress("surgeries", 1);
     this.player.scheduleInventorySave();
   }
 

@@ -589,6 +589,7 @@ function reelIn(player: Player, world: World): void {
 
   // Gem reward scales with the weight of the catch.
   const weight = isFish ? count : 1;
+  if (isFish) player.quests?.recordProgress?.("fish_weight", weight);
   let gems = Math.floor(Math.random() * 150) + 1;
   if (weight >= 200) gems = Math.floor(Math.random() * 900) + 1;
   else if (weight >= 150) gems = Math.floor(Math.random() * 550) + 1;

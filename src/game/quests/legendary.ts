@@ -1,96 +1,158 @@
 export const LEGENDARY_START_COST = 50_000;
 export const LEGENDARY_SWITCH_COST = 10_000;
 
-export type LegendaryMetric = "blocks" | "seeds" | "gems";
-export type LegendaryRequirement = Partial<Record<LegendaryMetric, number>>;
+export type QuestObjectiveKind =
+  | "deliver"
+  | "break_blocks"
+  | "plant_rarity"
+  | "growtokens"
+  | "earn_xp"
+  | "deliver_gems"
+  | "earn_gems"
+  | "break_rarity"
+  | "surgeries"
+  | "providers"
+  | "harvest_rarity"
+  | "villains"
+  | "geiger"
+  | "fish_training"
+  | "fish_weight"
+  | "star_voyages"
+  | "pay_gems";
+
+export interface QuestObjective {
+  kind: QuestObjectiveKind;
+  target: number;
+  itemName?: string;
+  itemAliases?: string[];
+  description: string;
+}
+
 export interface LegendaryPath {
   name: string;
   reward: number | null;
-  quests: LegendaryRequirement[];
+  rewardName: string;
+  quests: QuestObjective[];
 }
+
 export interface LegendaryProgress {
   stage: number;
-  blocks: number;
-  seeds: number;
-  gems: number;
+  value: number;
   claimed: boolean;
   rewarded?: boolean;
 }
+
 export interface LegendaryState {
   active: number | null;
   paths: LegendaryProgress[];
 }
 
-/** Each quest starts with fresh counters; completed quests are not credited again. */
+const deliver = (itemName: string, target: number, itemAliases?: string[]): QuestObjective => ({ kind: "deliver", target, itemName, ...(itemAliases?.length ? { itemAliases } : {}), description: `Deliver ${target.toLocaleString()} ${itemName}` });
+const task = (kind: QuestObjectiveKind, target: number, description: string): QuestObjective => ({ kind, target, description });
+const blocks = (target: number) => task("break_blocks", target, `Break ${target.toLocaleString()} blocks`);
+const plant = (target: number) => task("plant_rarity", target, `Plant seeds totaling ${target.toLocaleString()} rarity`);
+const tokens = (target = 50) => task("growtokens", target, `Earn ${target.toLocaleString()} Growtokens`);
+const xp = (target: number) => task("earn_xp", target, `Earn ${target.toLocaleString()} XP`);
+const gems = (target: number) => task("deliver_gems", target, `Deliver ${target.toLocaleString()} Gems to the Wizard`);
+const blockRarity = (target: number) => task("break_rarity", target, `Break blocks totaling ${target.toLocaleString()} rarity`);
+const surgeries = (target: number) => task("surgeries", target, `Complete ${target.toLocaleString()} successful surgeries`);
+const providers = (target: number) => task("providers", target, `Collect from ${target.toLocaleString()} providers`);
+const fruit = (target: number) => task("harvest_rarity", target, `Collect ${target.toLocaleString()} rarity worth of fruit from trees`);
+const villains = (target: number) => task("villains", target, `Defeat ${target.toLocaleString()} villains`);
+const geiger = (target: number) => task("geiger", target, `Find ${target.toLocaleString()} radioactive items with a Geiger Counter`);
+const trainFish = (target: number) => task("fish_training", target, `Train ${target.toLocaleString()} fish`);
+const voyage = (target: number) => task("star_voyages", target, `Complete ${target.toLocaleString()} Star Voyages`);
+
+/** The nine Legendary Wizard journeys supplied for this server. */
 export const LEGENDARY_PATHS: LegendaryPath[] = [
-  { name: "Legendbot-009", reward: 1780, quests: [
-    { blocks: 5000 }, { seeds: 3500 }, { gems: 15000 }, { blocks: 12000 }, { seeds: 8000 },
-    { gems: 35000 }, { blocks: 25000 }, { seeds: 18000 }, { gems: 75000 }, { blocks: 50000, seeds: 25000 },
+  { name: "Quest For Honor", rewardName: "Legendary Title", reward: null, quests: [
+    deliver("Sand", 500), blocks(5000), deliver("Display Box", 100), plant(50000), tokens(), deliver("Diaper", 5), xp(10000), deliver("Tombstone", 200), gems(25000), blockRarity(100000), surgeries(100), providers(1000), deliver("Heart Crystal", 10, ["Golden Heart Crystal"]), fruit(100000), deliver("Trophy", 1, ["Ultra Trophy 3000", "Ultra Trophy 3001"] ), deliver("Fireworks", 50), deliver("Rainbow Wings", 2), deliver("Birth Certificate", 1),
   ] },
-  { name: "Dragon of Legend", reward: 1782, quests: [
-    { seeds: 4000 }, { blocks: 6000 }, { gems: 20000 }, { seeds: 10000 }, { blocks: 15000 },
-    { gems: 40000 }, { seeds: 22000 }, { blocks: 30000 }, { gems: 85000 }, { seeds: 40000, gems: 100000 },
+  { name: "Quest For Fire", rewardName: "Dragon of Legend", reward: 1782, quests: [
+    deliver("Lava", 500), blocks(5000), deliver("Dragon Gate", 100), plant(50000), tokens(), deliver("Dragon Hand", 2), xp(10000), deliver("Dragon Tail", 200), gems(25000), blockRarity(100000), surgeries(100), providers(1000), deliver("Fiesta Dragon", 1), fruit(100000), deliver("Gold Trophy 3000", 1, ["Ultra Trophy 3000"] ), deliver("Ice Dragon Hand", 1), deliver("Rocket Thruster", 150), deliver("Devil Wings", 1),
   ] },
-  { name: "Legendary Wings", reward: 1784, quests: [
-    { gems: 25000 }, { blocks: 7500 }, { seeds: 6000 }, { gems: 50000 }, { blocks: 18000 },
-    { seeds: 14000 }, { gems: 90000 }, { blocks: 35000 }, { seeds: 28000 }, { gems: 150000, blocks: 40000 },
+  { name: "Quest Of Steel", rewardName: "Legendbot-009", reward: 1780, quests: [
+    deliver("Chemical G", 500), blocks(5000), deliver("Robot Wants Dubstep", 100), plant(50000), tokens(), deliver("Edison Zoomster", 1), xp(10000), deliver("High Tech Block", 200), gems(25000), blockRarity(100000), surgeries(100), providers(1000), deliver("Bride Of Reanimator Remote", 1), fruit(100000), deliver("Steam Tube", 100), deliver("Kerjigger", 1), deliver("Doohickey", 1), deliver("Thingamabob", 1),
   ] },
-  { name: "Legendary Katana", reward: 2592, quests: [
-    { blocks: 8000 }, { gems: 20000 }, { seeds: 5000 }, { blocks: 20000 }, { gems: 45000 },
-    { seeds: 12000 }, { blocks: 40000 }, { gems: 80000 }, { seeds: 25000 }, { blocks: 75000, gems: 100000 },
+  { name: "Quest Of The Heavens", rewardName: "Legendary Wings", reward: 1784, quests: [
+    deliver("Cloud", 250), blocks(5000), deliver("Fairy Wings", 100), plant(50000), tokens(), deliver("Bubble Wings", 1), xp(10000), deliver("Crimson Eagle Wings", 150), gems(25000), blockRarity(100000), surgeries(100), providers(1000), deliver("Rainbow Wings", 5), fruit(100000), deliver("Angel Wings", 5), deliver("Ripper Wings", 20), deliver("Angel Of Mercy Wings", 10), deliver("Parrot Wings", 10),
   ] },
-  { name: "Legendary Dragon Knight's Wings", reward: 7734, quests: [
-    { blocks: 10000, seeds: 5000 }, { gems: 35000 }, { blocks: 22000, seeds: 12000 }, { gems: 70000 },
-    { blocks: 35000, seeds: 20000 }, { gems: 110000 }, { blocks: 50000, seeds: 30000 }, { gems: 160000 },
-    { blocks: 70000, seeds: 45000 }, { gems: 250000, blocks: 80000, seeds: 50000 },
+  { name: "Quest For The Blade", rewardName: "Legendary Katana", reward: 2592, quests: [
+    deliver("Iron Bar", 250), blocks(5000), deliver("Golden Sword", 100), plant(50000), tokens(), deliver("Heavenly Scythe", 1), xp(10000), deliver("Headsman's Axe", 150), gems(25000), blockRarity(100000), villains(100), geiger(100), deliver("Flamesaber", 5), fruit(100000), deliver("Apple", 50), deliver("Much-Too-Small Yellow Shirt", 2), deliver("Flame Scythe", 5), deliver("Crystal Glaive", 5),
   ] },
-  { name: "Legendary Title", reward: null, quests: [
-    { gems: 30000 }, { blocks: 10000 }, { seeds: 8000 }, { gems: 65000 }, { blocks: 25000 },
-    { seeds: 18000 }, { gems: 120000 }, { blocks: 45000 }, { seeds: 35000 }, { gems: 200000, blocks: 60000, seeds: 40000 },
+  { name: "Quest For Candour", rewardName: "Whip of Truth", reward: 6026, quests: [
+    deliver("Secret Of Growtopia", 500), blocks(10000), deliver("Mind-Ghost-In-A-Jar", 200), plant(100000), tokens(), deliver("Super Squirt Gun Jetpack", 2), xp(20000), deliver("Soul Stone", 1), gems(35000), blockRarity(200000), villains(100), trainFish(20), deliver("Celestial Lance", 1), fruit(200000), deliver("Mini-You", 5), deliver("Golden Talaria", 1), deliver("Event Player Medal: Bronze", 1, ["Summer Event Player Medal: Bronze"]), deliver("Ancestral Totem of Wisdom", 1),
+  ] },
+  { name: "Quest For The Sky", rewardName: "Legendary Dragon Knight's Wings", reward: 7734, quests: [
+    deliver("Obsidian", 500), blocks(10000), deliver("Knight Helmet", 200), plant(100000), tokens(), deliver("Blanket Cape", 2), xp(20000), deliver("Blazing Electro Wings", 150), gems(35000), blockRarity(200000), surgeries(100), trainFish(10), deliver("Autumn Wings", 2), fruit(200000), deliver("Dragon Statue", 10, ["Golden Dragon Statue", "Silver Dragon Statue", "Jade Dragon Statue"]), deliver("Chaos Dragon", 1), deliver("Dragon Wings", 2), deliver("Dragon Knight's Chestplate", 2),
+  ] },
+  { name: "Quest Of The Owl", rewardName: "Legendary Owl", reward: 11142, quests: [
+    deliver("Clouds Wallpaper", 500), blocks(10000), deliver("Owl Mask", 10), plant(100000), tokens(), deliver("Alaskan King Crab Crown", 10), xp(20000), deliver("Sun Shooter Bow", 2), gems(25000), blockRarity(200000), villains(100), trainFish(10), deliver("Silk Scarf", 5), fruit(200000), deliver("Leopard Tail", 10), deliver("Ultraviolet Aura", 1), deliver("Shepherd's Crook", 5), deliver("Soul Aura", 1),
+  ] },
+  { name: "Quest Of The Mech", rewardName: "Legendary Destroyer", reward: 11140, quests: [
+    deliver("Dwarven Background", 500), blocks(10000), deliver("Lost Startopian Helmet", 30), plant(100000), tokens(), deliver("Monster Truck", 3), xp(20000), deliver("Matrix Aura", 2), gems(25000), blockRarity(200000), voyage(100), providers(1000), deliver("Digger's Spade", 1), fruit(200000), deliver("Ambu-Lance", 2, ["Ambulance"]), deliver("Mining Mech", 1), deliver("Fireproof Suit", 10), deliver("Lava Cape", 1),
   ] },
 ];
 
 /** Creates independent progress for every legendary reward. */
 export function newLegendaryState(): LegendaryState {
-  return { active: null, paths: LEGENDARY_PATHS.map(() => ({ stage: 0, blocks: 0, seeds: 0, gems: 0, claimed: false })) };
+  return { active: null, paths: LEGENDARY_PATHS.map(() => ({ stage: 0, value: 0, claimed: false })) };
 }
 
-/** Restores and validates saved progress without trusting malformed stored data. */
+/** Restores the new quest structure while retaining old claimed rewards safely. */
 export function loadLegendaryState(raw: unknown): LegendaryState {
   const result = newLegendaryState();
   if (!raw || typeof raw !== "object") return result;
-  const data = raw as Partial<LegendaryState>;
-  if (Number.isInteger(data.active) && data.active! >= 0 && data.active! < LEGENDARY_PATHS.length) result.active = data.active!;
-  if (!Array.isArray(data.paths)) return result;
-  for (let i = 0; i < LEGENDARY_PATHS.length; i++) {
-    const saved = data.paths[i];
-    const progress = result.paths[i]!;
-    if (!saved || typeof saved !== "object") continue;
-    progress.stage = Number.isInteger(saved.stage) ? Math.max(0, Math.min(10, saved.stage)) : 0;
-    progress.claimed = progress.stage === 10 && saved.claimed === true;
-    if (saved.rewarded === true || progress.claimed) progress.rewarded = true;
-    const requirement = LEGENDARY_PATHS[i]!.quests[progress.stage];
-    for (const metric of ["blocks", "seeds", "gems"] as const) {
-      const value = saved[metric];
-      progress[metric] = Number.isSafeInteger(value) && value >= 0 ? Math.min(value, requirement?.[metric] ?? 0) : 0;
-    }
+  const data = raw as Partial<LegendaryState> & { paths?: Array<Partial<LegendaryProgress> & { blocks?: number; seeds?: number; gems?: number }> };
+  const oldToNew = [2, 1, 3, 4, 6, 0];
+  const hasNewShape = data.paths?.some((path) => path && Number.isSafeInteger(path.value));
+  if (Array.isArray(data.paths)) {
+    data.paths.forEach((saved, oldIndex) => {
+      if (!saved) return;
+      const index = hasNewShape ? oldIndex : oldToNew[oldIndex];
+      if (index === undefined) return;
+      const progress = result.paths[index];
+      if (!progress) return;
+      progress.claimed = saved.claimed === true && (hasNewShape ? saved.stage === LEGENDARY_PATHS[index]!.quests.length : saved.stage === 10);
+      if (saved.rewarded === true || progress.claimed) progress.rewarded = true;
+      if (hasNewShape) {
+        const length = LEGENDARY_PATHS[index]!.quests.length;
+        progress.stage = Number.isInteger(saved.stage) ? Math.max(0, Math.min(length, saved.stage!)) : 0;
+        const target = LEGENDARY_PATHS[index]!.quests[progress.stage]?.target ?? 0;
+        progress.value = Number.isSafeInteger(saved.value) && saved.value! >= 0 ? Math.min(saved.value!, target) : 0;
+      }
+    });
+  }
+  const active = data.active;
+  if (Number.isInteger(active) && active! >= 0) {
+    const mapped = hasNewShape ? active! : oldToNew[active!];
+    if (mapped !== undefined && mapped < LEGENDARY_PATHS.length) result.active = mapped;
   }
   return result;
 }
 
-/** Credits only the currently selected path and current quest. */
-export function creditLegendary(state: LegendaryState, metric: LegendaryMetric, amount: number): number {
+/** Credits one objective on the active Legendary path and advances completed steps. */
+function normalizeItemName(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9]/g, "").replace(/es$/, "").replace(/s$/, "");
+}
+
+export function matchesQuestItemName(objective: QuestObjective, actualName: string): boolean {
+  const acceptedNames = [objective.itemName, ...(objective.itemAliases ?? [])].filter((name): name is string => Boolean(name));
+  return acceptedNames.some((name) => normalizeItemName(name) === normalizeItemName(actualName));
+}
+
+export function creditLegendary(state: LegendaryState, kind: QuestObjectiveKind, amount: number, itemName?: string): number {
   if (!Number.isSafeInteger(amount) || amount <= 0 || state.active === null) return 0;
-  const path = LEGENDARY_PATHS[state.active];
   const progress = state.paths[state.active];
-  const requirement = path?.quests[progress?.stage ?? -1];
-  if (!progress || !requirement) return 0;
-  const accepted = Math.min(amount, Math.max(0, (requirement[metric] ?? 0) - progress[metric]));
+  const objective = LEGENDARY_PATHS[state.active]?.quests[progress?.stage ?? -1];
+  if (!progress || !objective || objective.kind !== kind) return 0;
+  if (objective.itemName && (!itemName || !matchesQuestItemName(objective, itemName))) return 0;
+  const accepted = Math.min(amount, Math.max(0, objective.target - progress.value));
   if (!accepted) return 0;
-  progress[metric] += accepted;
-  if ((["blocks", "seeds", "gems"] as const).every((key) => progress[key] >= (requirement[key] ?? 0))) {
+  progress.value += accepted;
+  if (progress.value >= objective.target) {
     progress.stage++;
-    progress.blocks = progress.seeds = progress.gems = 0;
+    progress.value = 0;
   }
   return accepted;
 }

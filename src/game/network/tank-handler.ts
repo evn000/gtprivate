@@ -14,6 +14,7 @@ import { handleFishingCast, handleFishingMovement, handleFishingPunch } from "..
 import { tickGeiger } from "../geiger/geiger-manager";
 import { handleSurgeryWrench } from "../surgery/surgery-manager";
 import { openLegendaryWizard } from "../quests/legendary-dialog";
+import { openRingmaster } from "../quests/ringmaster-dialog";
 import { DEAD_GEIGER_COUNTER, depositDeadGeiger } from "../world/tiles/geiger-charger-tile";
 import { loadLobsterTrap } from "../world/tiles/lobster-trap-tile";
 import {
@@ -97,6 +98,14 @@ async function TileChangeRequest(player: Player, tank: GameUpdatePacket, world: 
   }
 
   if (data.itemID === ITEM_ID.FIST) {
+    if (block.fg === 1790) {
+      openLegendaryWizard(player, world, block.x, block.y);
+      return;
+    }
+    if (block.fg === 1900) {
+      openRingmaster(player, world, block.x, block.y);
+      return;
+    }
     if (handleFishingPunch(player, world)) return;
     if (await handleCuttingBoardSlice(player, world, block)) return;
     await tileFrom(world, block).onPunch(player);
@@ -104,6 +113,10 @@ async function TileChangeRequest(player: Player, tank: GameUpdatePacket, world: 
   } else if (data.itemID === ITEM_ID.WRENCH) {
     if (block.fg === 1790) {
       openLegendaryWizard(player, world, block.x, block.y);
+      return;
+    }
+    if (block.fg === 1900) {
+      openRingmaster(player, world, block.x, block.y);
       return;
     }
     if (handleSurgeryWrench(player, world, data.tileX, data.tileY, block.fg)) return;

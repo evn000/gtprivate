@@ -32,6 +32,7 @@ export function rollGeigerReward(random = Math.random): number {
 function grantGeigerReward(player: Player, world: World, id: number): void {
   const amount = id === 6416 ? 5 : STUFF_IDS.has(id) ? 3 : 1;
   const added = player.addItemInven(id, amount);
+  if (id === 1486) player.quests?.recordProgress?.("growtokens", amount);
   if (added < amount) world.drop(player, player.state.x, player.state.y + 16, id, amount - added);
 }
 
@@ -113,9 +114,10 @@ export function tickGeiger(player: Player, now = Date.now()): void {
     }
 
     // Grant found item
-    grantGeigerReward(player, world, rewardId);
+  grantGeigerReward(player, world, rewardId);
+  player.quests?.recordProgress?.("geiger", 1);
 
-    addRoleXp(player, "geiger", 10);
+  addRoleXp(player, "geiger", 10);
     player.sendTextBubble(`I found a \`2${itemName}\`\`!`, true);
     world.playPositioned("audio/getpoint.wav", player.netID);
 

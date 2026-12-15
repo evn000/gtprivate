@@ -123,6 +123,7 @@ export function deliverDailyQuest(player: Player): boolean {
   player.addGems(gemReward);
   const tokenCount = player.playMods.has("growlectables") && Math.random() < 0.25 ? 2 : 1;
   player.addItemInven(1486, tokenCount);
+  player.quests?.recordProgress?.("growtokens", tokenCount);
   player.quests.markDailyDelivered();
 
   const message = `You delivered \`w${quest.item1c} ${itemName(quest.item1)}\`\` and \`w${quest.item2c} ${itemName(quest.item2)}\`\` to Crazy Jim and got \`w${gemReward}\`\` gems and \`2${tokenCount} Growtoken${tokenCount > 1 ? "s" : ""}\`\`!`;

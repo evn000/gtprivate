@@ -1,6 +1,7 @@
 import { isFishPerfect, getFishMaxWeight } from "../../fishing/fish-weights";
 import { returnFishOrDrop } from "../../fishing/fish-inventory";
 import { getTrainingFoodXp } from "../../fishing/fish-training-food";
+
 import type { ItemDefinition } from "grow-items";
 import type { ExtendBuffer } from "../../../utils/extend-buffer";
 import { DialogBuilder } from "../../../utils/dialog-builder";
@@ -625,6 +626,7 @@ registerDialog("training_port_dialog", async (player, action) => {
 
     // Award graduation reward
     const addedReward = player.addItemInven(rewardItemId, 1);
+    player.quests?.recordProgress?.("fish_training", 1);
     if (addedReward <= 0) {
       target.world.drop(player, target.block.x * 32, target.block.y * 32, rewardItemId, 1, { noSimilar: true });
     }

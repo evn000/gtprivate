@@ -4,6 +4,7 @@ import type { ExtendBuffer } from "../../../utils/extend-buffer";
 import { getItem, itemXp, seedIdOf } from "../../item/item-utils";
 import { addRoleXp } from "../../quests/role-quests";
 import { itemsWiki } from "../../item/item-wiki";
+import { tryDropEventReward } from "../../events";
 import { GameUpdatePacket } from "../../packets/game-packet";
 import type { Player } from "../../player";
 import { Tile } from "../tile";
@@ -35,7 +36,7 @@ export class SeedTile extends Tile {
     // so send the full tile state afterwards
     this.tileUpdate();
     player.addXp(itemXp(itemMeta));
-    if (player.quests.recordLegendary?.("seeds", 1)) await player.saveToDatabase();
+    player.quests?.recordProgress?.("plant_rarity", Math.max(0, itemMeta.rarity ?? 0));
     return true;
   }
 
@@ -88,6 +89,8 @@ export class SeedTile extends Tile {
       if (!seedMeta) return false;
 
       this.dropHarvestGoodies(player, seedMeta, tree);
+      player.quests?.recordProgress?.("harvest_rarity", Math.max(0, seedMeta.rarity ?? 0) * tree.fruitCount);
+      tryDropEventReward("harvest", player, this.world);
 
       this.world.broadcast(
         GameUpdatePacket.create({

@@ -157,8 +157,9 @@ export class ProviderTile extends Tile {
       }
     }
 
-    // Role XP
+    // Role XP and Ringmaster provider objective
     addRoleXp(player, "provider", 1);
+    player.quests?.recordProgress?.("providers", 1);
 
     // Reset harvest timer
     this.data.provider = { plantedAt: Date.now() };
