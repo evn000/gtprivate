@@ -40,6 +40,10 @@ const TOOL_LABELS: Readonly<Record<number, string>> = {
 
 /** Item id the client draws in an empty surgery tray slot. */
 const EMPTY_TRAY_ID = 4320;
+/** Post-2019 vicious maladies eligible for the Doctor's Blingin' reward. */
+const VICIOUS_MALADIES = new Set([23, 24, 25, 26, 27, 28]);
+/** Complete Doctor's Blingin' outfit required for the wing reward. */
+const DOCTOR_BLINGIN_SET = [8442, 8444, 8446, 8448, 8450, 8550] as const;
 /** "Fix it!" is a free action, never consumed from the backpack. */
 const FIX_IT_ID = 1296;
 
@@ -625,6 +629,20 @@ function finishSurgery(player: Player, world: World): void {
     }
     player.quests.surgerySkill = Math.min(100, player.quests.surgerySkill + 1);
     player.quests.incrementSurgeryDone();
+    const clothes = player.inventory.clothes;
+    const doctorSet = DOCTOR_BLINGIN_SET.every((itemId) => player.inventory.isEquipped(itemId));
+    const angelWings = clothes.back === 8552;
+    const progress = player.quests.recordSurgeryMilestones({
+      viciousMalady: VICIOUS_MALADIES.has(malady),
+      doctorSet,
+      angelWings,
+      excludedRobot: s.robotId === 8558,
+    });
+    if (progress.angelWingsAwarded) player.variants.sendOnConsoleMessage("`2You earned Angel of Mercy's Wings! Equip them to begin earning Angelic Healings.``");
+    if (progress.doctorTitleUnlocked && player.quests.angelicHealings === 3_000) {
+      player.variants.sendOnConsoleMessage("`2You earned the Dr. title for completing 3,000 Angelic Healings! Manage it in Titles from your wrench menu.``");
+      player.world?.refreshNameColors();
+    }
     addRoleXp(player, "surgeon", 10);
 
     let surgXp = 100;

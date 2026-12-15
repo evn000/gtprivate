@@ -647,6 +647,20 @@ export class World {
     return this.data.dropped.items.filter((item) => item.block.x === blockX && item.block.y === blockY);
   }
 
+  /** Wrench configuration is private even when a lock is marked public. */
+  public hasTileWrenchPermission(player: Player, tile: TileData): boolean {
+    const playerId = player.playerId;
+    const lock = tile.lock ?? (tile.lockedBy
+      ? this.getTileAt(tile.lockedBy.parentX, tile.lockedBy.parentY)?.lock
+      : undefined);
+    if (lock) return lock.ownerPlayerId === playerId || lock.adminIds.includes(playerId);
+
+    const worldLockIndex = this.data.worldLockIndex;
+    if (worldLockIndex === undefined) return false;
+    const worldLock = this.getTileByIndex(worldLockIndex)?.lock;
+    return worldLock !== undefined && (worldLock.ownerPlayerId === playerId || worldLock.adminIds.includes(playerId));
+  }
+
   public async hasTilePermission(player: Player, tile: TileData, permissionType: LockPermission): Promise<boolean> {
     if (player.isDeveloper) return true;
     const playerId = player.playerId;

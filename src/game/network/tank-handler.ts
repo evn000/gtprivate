@@ -6,7 +6,7 @@ import { useConsumable } from "../item/consumables";
 import type { GameUpdatePacket } from "../packets/game-packet";
 import { Variant } from "../packets/variants";
 import type { Player } from "../player";
-import { ActionTypes, ITEM_ID } from "../world/constants";
+import { ActionTypes, BlockFlags, ITEM_ID } from "../world/constants";
 import { isPlaceableType, tileFrom } from "../world/tiles";
 import type { World } from "../world/world";
 import { worldManager } from "../world/world-manager";
@@ -112,6 +112,11 @@ async function TileChangeRequest(player: Player, tank: GameUpdatePacket, world: 
     await tileFrom(world, block).onPunch(player);
     if (player.inventory.clothes.hand === ITEM_ID.RAYMANS_FIST) await raymanPunch(player, world, data);
   } else if (data.itemID === ITEM_ID.WRENCH) {
+    const wrenchItem = getItem(block.fg);
+    if (((wrenchItem?.flags ?? 0) & BlockFlags.WRENCHABLE) !== 0 && !world.hasTileWrenchPermission(player, block)) {
+      player.sendTextBubble("Only the world owner or players with lock access can wrench this item.", true);
+      return;
+    }
     if (block.fg === 1790) {
       openLegendaryWizard(player, world, block.x, block.y);
       return;

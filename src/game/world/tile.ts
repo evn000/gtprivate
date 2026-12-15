@@ -339,7 +339,7 @@ export class Tile {
   public async onWrench(player: Player): Promise<boolean> {
     const itemMeta = getItem(this.data.fg);
     if (!itemMeta) return false;
-    if (!(await this.world.hasTilePermission(player, this.data, LockPermission.BUILD)) || !((itemMeta.flags ?? 0) & BlockFlags.WRENCHABLE)) {
+    if (!this.world.hasTileWrenchPermission(player, this.data) || !((itemMeta.flags ?? 0) & BlockFlags.WRENCHABLE)) {
       return false;
     }
     return true;

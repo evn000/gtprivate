@@ -122,6 +122,8 @@ export const ROLE_MILESTONES: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 
 // --- surgery -----------------------------------------------------------------
 
+/** Doctor's Blingin' Cross item id (items.dat classifies it as Chest). */
+export const SURGERY_DOCTOR_BLINGIN_CROSS_ID = 8442;
 /** Hospital Bed block: patients lie in it to be operated on. */
 export const HOSPITAL_BED_ID = 1256;
 /** Practice robots a surgeon can operate on (consumed by the surgery). */

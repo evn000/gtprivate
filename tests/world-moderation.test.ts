@@ -20,20 +20,24 @@ function worldFixture() {
 let sessionId = 0;
 function makePlayer(id: number, world: World, role = PLAYER_ROLE.BASIC) {
   const messages: string[] = [];
+  const dialogsSent: string[] = [];
   const positions: number[][] = [];
   const player = {
     id: `test-${id}-${++sessionId}`, playerId: id, netID: id, role, world,
     tankIDName: `player${id}`, displayName: `Player${id}`, formattedName: `Player${id}`,
     isModerator: role === PLAYER_ROLE.MODERATOR || role === PLAYER_ROLE.DEVELOPER || role === PLAYER_ROLE.OWNER,
     state: { x: id * 10, y: id * 20 },
-    variants: { sendOnConsoleMessage: (message: string) => messages.push(message) },
+    variants: {
+      sendOnConsoleMessage: (message: string) => messages.push(message),
+      sendOnDialogRequest: (dialog: string) => dialogsSent.push(dialog),
+    },
     setPosition: (x: number, y: number) => positions.push([x, y]),
     leaveWorld: () => {},
     mute(until: number, reason: string) { this.muteUntil = until; this.muteReason = reason; },
     muteUntil: 0,
   } as unknown as Player;
   serverManager.players.set(player.id, player);
-  return { player, messages, positions };
+  return { player, messages, dialogsSent, positions };
 }
 
 afterEach(() => serverManager.players.clear());
@@ -85,6 +89,20 @@ describe("world moderation", () => {
     expect(world.isPlayerBanned(3)).toBe(true);
     await executeCommand(admin.player, "unbanall");
     expect(world.isPlayerBanned(3)).toBe(false);
+  });
+
+  test("staff wrench and /gameban open a required reason and duration form", async () => {
+    const world = worldFixture();
+    const moderator = makePlayer(5, world, PLAYER_ROLE.MODERATOR);
+    const target = makePlayer(3, world);
+    const stranger = makePlayer(4, world);
+
+    expect(otherProfileDialog(target.player, moderator.player)).toContain("staff_game_ban");
+    expect(otherProfileDialog(target.player, stranger.player)).not.toContain("staff_game_ban");
+    await dialogs.get("popup")!(moderator.player, new TextParser("buttonClicked|staff_game_ban\nnetID|3"));
+    expect(moderator.dialogsSent[0]).toContain("gameban_form");
+    expect(moderator.dialogsSent[0]).toContain("gameban_duration");
+    expect(moderator.dialogsSent[0]).toContain("gameban_reason");
   });
 
   test("forged staff mute button cannot be used by a non-moderator", async () => {

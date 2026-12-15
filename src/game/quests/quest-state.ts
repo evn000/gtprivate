@@ -30,6 +30,15 @@ export interface QuestState {
   surgerySkill: number;
   /** Successful surgeries on real patients. */
   surgeryDone: number;
+  /** Successful non-Train-E surgeries completed since the Angel of Mercy challenge began. */
+  postUpdateSurgeryDone: number;
+  /** Successful Angelic Healings while wearing Angel of Mercy's Wings. */
+  angelicHealings: number;
+  angelWingsAwarded: boolean;
+  /** null preserves legacy title behavior until the player edits Titles. */
+  activeTitles: string[] | null;
+  /** Persistent global game ban, stored in the existing quest JSON blob. */
+  gameBan?: { reason: string; expiresAt: number; bannedBy: string };
   legendary: LegendaryState;
   ringmaster: RingmasterState;
 }
@@ -101,7 +110,7 @@ function defaultRole(): RoleState {
 function defaultState(): QuestState {
   const roles = {} as Record<RoleId, RoleState>;
   for (const id of ROLE_ORDER) roles[id] = defaultRole();
-  return { v: 3, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, stuff4toys: { donatedRarity: 0, claimedMilestones: [] }, legendary: newLegendaryState(), ringmaster: newRingmasterState() };
+  return { v: 4, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, postUpdateSurgeryDone: 0, angelicHealings: 0, angelWingsAwarded: false, activeTitles: null, stuff4toys: { donatedRarity: 0, claimedMilestones: [] }, legendary: newLegendaryState(), ringmaster: newRingmasterState() };
 }
 
 /** Today as a yyyymmdd integer, the identity of a "daily" quest. */
@@ -143,6 +152,13 @@ export class QuestController {
       if (typeof parsed.dd === "number") this.state.dd = parsed.dd;
       if (typeof parsed.surgerySkill === "number") this.state.surgerySkill = Math.min(Math.max(0, Math.floor(parsed.surgerySkill)), 100);
       if (typeof parsed.surgeryDone === "number") this.state.surgeryDone = Math.max(0, Math.floor(parsed.surgeryDone));
+      if (typeof parsed.postUpdateSurgeryDone === "number") this.state.postUpdateSurgeryDone = Math.max(0, Math.floor(parsed.postUpdateSurgeryDone));
+      if (typeof parsed.angelicHealings === "number") this.state.angelicHealings = Math.max(0, Math.floor(parsed.angelicHealings));
+      this.state.angelWingsAwarded = parsed.angelWingsAwarded === true;
+      if (Array.isArray(parsed.activeTitles)) this.state.activeTitles = [...new Set(parsed.activeTitles.filter((title) => title === "doctor" || title === "legend"))];
+      if (parsed.gameBan && Number.isSafeInteger(parsed.gameBan.expiresAt) && typeof parsed.gameBan.reason === "string" && typeof parsed.gameBan.bannedBy === "string") {
+        this.state.gameBan = { reason: parsed.gameBan.reason.slice(0, 200), expiresAt: parsed.gameBan.expiresAt, bannedBy: parsed.gameBan.bannedBy.slice(0, 24) };
+      }
       if (parsed.roles && typeof parsed.roles === "object") {
         for (const id of ROLE_ORDER) {
           const role = parsed.roles[id];
@@ -303,10 +319,92 @@ export class QuestController {
     return this.state.surgeryDone;
   }
 
+  public get postUpdateSurgeryDone(): number {
+    return this.state.postUpdateSurgeryDone;
+  }
+
+  public get angelicHealings(): number {
+    return this.state.angelicHealings;
+  }
+
+  public get angelWingsAwarded(): boolean {
+    return this.state.angelWingsAwarded;
+  }
+
   public incrementSurgeryDone(): void {
     this.state.surgeryDone++;
     this.recordProgress("surgeries", 1);
     this.player.scheduleInventorySave();
+  }
+
+  /** Credits a successful surgery toward the Angel of Mercy and Dr. milestones. */
+  public recordSurgeryMilestones(options: { viciousMalady: boolean; doctorSet: boolean; angelWings: boolean; excludedRobot: boolean }): { angelWingsAwarded: boolean; doctorTitleUnlocked: boolean } {
+    let angelWingsAwarded = false;
+    if (!options.excludedRobot) {
+      this.state.postUpdateSurgeryDone++;
+      if (this.player.inventory.hasItem(8552)) this.state.angelWingsAwarded = true;
+      if (this.state.postUpdateSurgeryDone >= 2_000 && options.viciousMalady && options.doctorSet && !this.state.angelWingsAwarded) {
+        if (this.player.addItemInven(8552, 1) === 1) {
+          this.state.angelWingsAwarded = true;
+          angelWingsAwarded = true;
+        }
+      }
+    }
+
+    if (options.angelWings) this.state.angelicHealings++;
+    const doctorTitleUnlocked = this.state.angelicHealings >= 3_000;
+    if (doctorTitleUnlocked && this.state.activeTitles === null) {
+      this.state.activeTitles = this.isTitleUnlocked("legend") ? ["legend"] : [];
+      this.state.activeTitles.push("doctor");
+    }
+    this.player.scheduleInventorySave();
+    return { angelWingsAwarded, doctorTitleUnlocked };
+  }
+
+  /** Active global ban, or undefined once its expiry time passes. */
+  public get gameBan(): QuestState["gameBan"] {
+    if (!this.state.gameBan) return undefined;
+    if (this.state.gameBan.expiresAt <= Date.now()) {
+      delete this.state.gameBan;
+      this.player.scheduleInventorySave();
+      return undefined;
+    }
+    return { ...this.state.gameBan };
+  }
+
+  /** Replaces the stored global ban with a validated server-side decision. */
+  public setGameBan(ban: NonNullable<QuestState["gameBan"]>): void {
+    this.state.gameBan = { reason: ban.reason.slice(0, 200), expiresAt: ban.expiresAt, bannedBy: ban.bannedBy.slice(0, 24) };
+    this.player.scheduleInventorySave();
+  }
+
+  /** Whether the account has earned a supported title. */
+  public isTitleUnlocked(title: string): boolean {
+    if (title === "doctor") return this.state.angelicHealings >= 3_000;
+    if (title === "legend") {
+      const path = this.state.legendary.paths[0];
+      return path?.claimed === true || path?.rewarded === true;
+    }
+    return false;
+  }
+
+  /** Whether a title is currently displayed, preserving the old legendary title by default. */
+  public isTitleEnabled(title: string): boolean {
+    if (!this.isTitleUnlocked(title)) return false;
+    if (this.state.activeTitles === null) return title === "legend";
+    return this.state.activeTitles.includes(title);
+  }
+
+  /** Toggles an earned title without allowing client input to unlock it. */
+  public toggleTitle(title: string): boolean {
+    if (!this.isTitleUnlocked(title)) return false;
+    if (this.state.activeTitles === null) this.state.activeTitles = this.isTitleUnlocked("legend") ? ["legend"] : [];
+    const index = this.state.activeTitles.indexOf(title);
+    if (index === -1) this.state.activeTitles.push(title);
+    else this.state.activeTitles.splice(index, 1);
+    this.player.scheduleInventorySave();
+    this.player.world?.refreshNameColors();
+    return true;
   }
 
   /** Role state of one role. */

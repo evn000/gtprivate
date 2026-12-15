@@ -10,10 +10,62 @@ import { Stuff4ToysTile } from "../src/game/world/tiles/stuff4toys-tile";
 import { ActionTypes, TileFlags } from "../src/game/world/constants";
 import { tileFrom } from "../src/game/world/tiles";
 import type { Player } from "../src/game/player";
-import type { World } from "../src/game/world/world";
+import { World } from "../src/game/world/world";
 import type { TileData } from "../src/game/world/types";
 
 describe("wiki gameplay mechanics", () => {
+  test("Angel of Mercy and Dr. title milestones persist and exclude Train-E", () => {
+    const ownedItems = new Set<number>();
+    const player = {
+      scheduleInventorySave() {},
+      inventory: { hasItem: (id: number) => ownedItems.has(id) },
+      addItemInven(id: number, amount: number) { ownedItems.add(id); return amount; },
+      world: null,
+    } as unknown as Player;
+    const quests = new QuestController(player);
+
+    quests.recordSurgeryMilestones({ viciousMalady: true, doctorSet: true, angelWings: true, excludedRobot: true });
+    expect(quests.postUpdateSurgeryDone).toBe(0);
+    expect(quests.angelicHealings).toBe(1);
+    for (let i = 0; i < 2_000; i++) {
+      quests.recordSurgeryMilestones({ viciousMalady: false, doctorSet: false, angelWings: false, excludedRobot: false });
+    }
+    expect(quests.recordSurgeryMilestones({ viciousMalady: true, doctorSet: true, angelWings: false, excludedRobot: false }).angelWingsAwarded).toBe(true);
+    expect(ownedItems.has(8552)).toBe(true);
+
+    for (let i = 0; i < 2_999; i++) {
+      quests.recordSurgeryMilestones({ viciousMalady: false, doctorSet: false, angelWings: true, excludedRobot: false });
+    }
+    expect(quests.angelicHealings).toBe(3_000);
+    expect(quests.isTitleUnlocked("doctor")).toBe(true);
+    expect(quests.isTitleEnabled("doctor")).toBe(true);
+    expect(quests.toggleTitle("doctor")).toBe(true);
+    expect(quests.isTitleEnabled("doctor")).toBe(false);
+
+    const restored = new QuestController(player);
+    restored.load(quests.serialize());
+    expect(restored.angelicHealings).toBe(3_000);
+    expect(restored.isTitleEnabled("doctor")).toBe(false);
+  });
+
+  test("wrench access ignores public lock flags", () => {
+    const worldLock = {
+      x: 0, y: 0, fg: 242, bg: 0, flags: TileFlags.PUBLIC,
+      lock: { ownerPlayerId: 1, adminIds: [2] },
+    } as unknown as TileData;
+    const world = new World({
+      name: "TEST", width: 1, height: 1, blocks: [worldLock], worldLockIndex: 0,
+      dropped: { uid: 0, items: [] }, weather: { id: 0 },
+    } as never);
+    expect(world.hasTileWrenchPermission({ playerId: 1 } as Player, worldLock)).toBe(true);
+    expect(world.hasTileWrenchPermission({ playerId: 2 } as Player, worldLock)).toBe(true);
+    expect(world.hasTileWrenchPermission({ playerId: 3 } as Player, worldLock)).toBe(false);
+  });
+
+  test("game-wide bans are registered as a moderation command", () => {
+    expect(commands.get("gameban")).toBeDefined();
+  });
+
   test("Growtoken deliveries advance as item deliveries, not earned-token counters", () => {
     const player = { scheduleInventorySave() {} } as unknown as Player;
     const quests = new QuestController(player);

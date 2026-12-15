@@ -269,6 +269,14 @@ export class GameServer extends EventEmitter {
                 return;
               }
               player.loadFromRecord(record);
+              const gameBan = player.quests.gameBan;
+              if (gameBan) {
+                const remaining = Math.max(1, Math.ceil((gameBan.expiresAt - Date.now()) / 1000));
+                player.variants.sendOnConsoleMessage(`\`4Your account is game-banned for ${remaining}s. Reason: ${gameBan.reason}\`\``);
+                accountSessions.release(parsedPlayerId, player);
+                player.disconnectLater();
+                return;
+              }
             } catch (err) {
               accountSessions.release(parsedPlayerId, player);
               player.disconnectLater();

@@ -17,6 +17,7 @@ import type { BlockPosition } from "../world/types";
 import { PlayModController } from "./play-mod-controller";
 import { applyXenonite, tintSkinColor, type CharacterStats } from "./play-mods";
 import { QuestController } from "../quests/quest-state";
+import { SURGERY_DOCTOR_BLINGIN_CROSS_ID } from "../quests/constants";
 import type { FishingSession } from "../fishing/fishing-manager";
 import type { GeigerSession } from "../geiger/geiger-manager";
 import type { ActiveSurgery } from "../surgery/surgery-manager";
@@ -82,8 +83,9 @@ export class Player {
   public tankIDName = "";
   private baseDisplayName = "";
   public get displayName(): string {
-    const title = this.quests?.legendary.paths[0];
-    return title?.claimed || title?.rewarded ? `${this.baseDisplayName} of Legend` : this.baseDisplayName;
+    const prefix = this.quests?.isTitleEnabled("doctor") ? "Dr. " : "";
+    const suffix = this.quests?.isTitleEnabled("legend") ? " of Legend" : "";
+    return `${prefix}${this.baseDisplayName}${suffix}`;
   }
   public set displayName(value: string) {
     this.baseDisplayName = value;
@@ -297,6 +299,7 @@ export class Player {
    * world role colors the name green for the world owner and its co-owners.
    */
   public get formattedName(): string {
+    if (this.quests.isTitleEnabled("doctor")) return `\`4${this.displayName}\`\``;
     switch (this.role) {
       case PLAYER_ROLE.OWNER:
         return `\`b@${this.displayName}\`\``;
@@ -510,7 +513,9 @@ export class Player {
     if (item.type === ActionTypes.ANCES) {
       this.inventory.clothes.ances = itemId;
     } else {
-      const slot = CLOTH_MAP[item.bodyPartType as ClothTypes];
+      const slot = itemId === SURGERY_DOCTOR_BLINGIN_CROSS_ID
+        ? "necklace"
+        : CLOTH_MAP[item.bodyPartType as ClothTypes];
       if (!slot) return;
       this.inventory.clothes[slot] = itemId;
     }

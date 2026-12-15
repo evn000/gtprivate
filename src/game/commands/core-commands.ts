@@ -81,6 +81,82 @@ function formatDuration(ms: number): string {
   return remMin ? `${hours}h ${remMin}m` : `${hours}h`;
 }
 
+function openGameBanDialog(player: Player, target: { playerId: number; name: string }): void {
+  const dialog = new DialogBuilder()
+    .defaultColor()
+    .embed("gameban_target", target.playerId)
+    .addLabelWithIcon(`Ban ${target.name}`, ITEM_ID.WRENCH, "big")
+    .addTextBox("Ban time and reason are both required. Maximum duration is 30 days.")
+    .addInputBox("gameban_duration", "Duration (e.g. 30m, 2h, 7d):", "", 16)
+    .addInputBox("gameban_reason", "Reason:", "", 200)
+    .addSpacer("small")
+    .addButton("gameban_submit", "Apply Game Ban")
+    .addButton("gameban_cancel", "Cancel")
+    .endDialog("gameban_form", "", "")
+    .str();
+  player.variants.sendOnDialogRequest(dialog);
+}
+
+async function applyGameBan(actor: Player, targetId: number, rawReason: string, rawDuration: string): Promise<void> {
+  if (!actor.isModerator || !Number.isSafeInteger(targetId) || targetId <= 0 || targetId === actor.playerId) return;
+  const target = await resolveTarget(`#${targetId}`);
+  if (!target || playerRoleRank(target.role ?? PLAYER_ROLE.BASIC) >= playerRoleRank(actor.role)) {
+    actor.variants.sendOnConsoleMessage("`4You cannot game-ban that player.``");
+    return;
+  }
+
+  const reason = rawReason.replace(/[\`|\r\n]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  const durationMs = parseDurationMs(rawDuration);
+  if (reason.length < 3 || !durationMs || durationMs > 30 * 86_400_000) {
+    actor.variants.sendOnConsoleMessage("`4A reason of at least 3 characters and a valid duration (up to 30d) are required.``");
+    return;
+  }
+
+  const ban = { reason, expiresAt: Date.now() + durationMs, bannedBy: actor.tankIDName };
+  if (target.online) {
+    target.online.quests.setGameBan(ban);
+    await target.online.saveToDatabase();
+    target.online.variants.sendOnConsoleMessage(`\`4You were banned from the game for ${formatDuration(durationMs)}. Reason: ${reason}\`\``);
+    target.online.disconnectLater();
+  } else {
+    const record = await PlayerDB.getById(targetId);
+    if (!record) return actor.variants.sendOnConsoleMessage("`4Player not found.``");
+    let questData: Record<string, unknown> = {};
+    try {
+      const parsed: unknown = JSON.parse(record.quest_data ?? "{}");
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) questData = parsed as Record<string, unknown>;
+    } catch {}
+    questData.gameBan = ban;
+    await PlayerDB.updateById(targetId, { quest_data: JSON.stringify(questData) });
+  }
+
+  actor.variants.sendOnConsoleMessage(`\`2${target.name ?? `#${targetId}`} was game-banned for ${formatDuration(durationMs)}. Reason: ${reason}\`\``);
+}
+
+registerCommand({
+  name: "gameban",
+  description: "Open a form to ban a player from the entire game.",
+  usage: "/gameban <username>",
+  role: PLAYER_ROLE.MODERATOR,
+  cooldown: 2,
+  async execute(player, args) {
+    const rawTarget = args[0];
+    if (!rawTarget || args.length !== 1) return player.variants.sendOnConsoleMessage("`4Usage: /gameban <username>``");
+    const target = await resolveTarget(rawTarget);
+    if (!target?.playerId || !target.name) return player.variants.sendOnConsoleMessage("`4Player not found.``");
+    if (target.playerId === player.playerId || playerRoleRank(target.role ?? PLAYER_ROLE.BASIC) >= playerRoleRank(player.role)) {
+      return player.variants.sendOnConsoleMessage("`4You cannot game-ban that player.``");
+    }
+    openGameBanDialog(player, { playerId: target.playerId, name: target.name });
+  },
+});
+
+registerDialog("gameban_form", async (player, action) => {
+  if (action.get("buttonClicked") !== "gameban_submit") return;
+  const targetId = action.getInt("gameban_target", 0, -1);
+  await applyGameBan(player, targetId, action.get("gameban_reason"), action.get("gameban_duration"));
+});
+
 /**
  * Checks whether `actor` can perform a world moderation action (`ban`, `unban`, `kick`)
  * in `world` against an optional `target`.
@@ -560,7 +636,7 @@ registerCommand({
 
     if (player.state.isGhost) {
       player.state.characterState |= GHOST_STATE;
-      player.variants.sendOnConsoleMessage("`2Ghost mode enabled``. You can now walk through blocks!");
+      player.variants.sendOnConsoleMessage("`2Ghost mode enabled``. Fly through blocks; hold Space to rise and hold S to descend.");
       for (const other of player.world?.players ?? [player]) {
         other.variants.sendClothes(player.netID, player.inventory.clothes, 0xffffff80);
       }

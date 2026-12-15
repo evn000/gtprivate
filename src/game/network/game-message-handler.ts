@@ -173,6 +173,8 @@ function Info(player: Player, action: TextParser): void {
     .addSpacer("small")
     .addSmallText(`Rarity: \`w${(item.rarity ?? 999) >= 999 ? "None" : item.rarity}`);
 
+  if (itemId === 8552) dialog.addSmallText(`Angelic Healings: ${player.quests.angelicHealings}/3,000`);
+
   const splice = info?.recipe?.splice ?? [];
   if (splice.length > 0) {
     const seeds = splice.map((seedId) => getItem(seedId)?.name ?? seedId).join(" + ");
