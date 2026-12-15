@@ -6,11 +6,12 @@ import { getItem } from "../../item/item-utils";
 import { isRestrictedItem } from "../../item/item-restrictions";
 import type { Player } from "../../player";
 import { Tile } from "../tile";
-import { ActionTypes, LockPermission, TileExtraTypes, TileFlags } from "../constants";
+import { ActionTypes, BlockFlags, LockPermission, TileExtraTypes, TileFlags } from "../constants";
 
 /** Screen Door: displaying it is a classic scam, the client refuses it too. */
 const SCREEN_DOOR_ID = 858;
 const NO_SPACE_MESSAGE = "You don't have enough space in your backpack! Free some and try again.";
+const OWNER_ONLY_UNTRADEABLE_MESSAGE = "Only the server owner can display untradeable items.";
 
 /**
  * Display blocks. Extra data: u8 extra type, u32 displayed item id.
@@ -159,8 +160,9 @@ export class DisplayBlockTile extends Tile {
       player.sendTextBubble("Don't be a scammer.", false);
       return false;
     }
-    if (isRestrictedItem(itemId)) {
-      player.sendTextBubble("This item cannot be displayed.", false);
+    const isUntradeable = ((item.flags ?? 0) & BlockFlags.UNTRADEABLE) !== 0 || isRestrictedItem(itemId);
+    if (isUntradeable && !player.isOwner) {
+      player.sendTextBubble(OWNER_ONLY_UNTRADEABLE_MESSAGE, false);
       return false;
     }
     if (!player.inventory.hasItem(itemId)) return false;

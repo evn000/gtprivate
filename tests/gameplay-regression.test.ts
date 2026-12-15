@@ -128,8 +128,8 @@ describe("item wiki dialog", () => {
   });
 });
 
-describe("developer display blocks", () => {
-  test("allows a developer to display an untradeable legendary item in another player's locked area", async () => {
+describe("owner-only untradeable display items", () => {
+  test("allows the server owner to display an untradeable legendary item in another player's locked area", async () => {
     let removed = 0;
     const update = spyOn(DisplayBlockTile.prototype, "tileUpdate").mockImplementation(() => {});
     const world = {
@@ -141,6 +141,7 @@ describe("developer display blocks", () => {
       playerId: 7,
       netID: 1,
       isDeveloper: true,
+      isOwner: true,
       inventory: { hasItem: () => true },
       removeItemInven: (_id: number, count: number) => { removed += count; return count; },
       sendTextBubble: () => {},
@@ -161,6 +162,37 @@ describe("developer display blocks", () => {
     } finally {
       update.mockRestore();
     }
+  });
+
+  test("rejects an untradeable display for a developer who is not the server owner", async () => {
+    const messages: string[] = [];
+    const world = {
+      getTileOwnerPlayerId: () => 99,
+      playPositioned: () => {},
+      players: [],
+    } as unknown as World;
+    const player = {
+      playerId: 7,
+      netID: 1,
+      isDeveloper: true,
+      isOwner: false,
+      inventory: { hasItem: () => true },
+      removeItemInven: () => { throw new Error("item must not be consumed"); },
+      sendTextBubble: (message: string) => { messages.push(message); },
+    } as unknown as Player;
+    const block = { x: 3, y: 4, fg: 2000, displayBlock: { displayedItem: 0 } } as TileData;
+    const tile = new DisplayBlockTile(world, block);
+
+    const displayed = await tile.onItemPlace(player, {
+      id: 1782,
+      name: "Dragon of Legend",
+      flags: BlockFlags.UNTRADEABLE,
+      type: ActionTypes.FOREGROUND,
+    } as ItemDefinition);
+
+    expect(displayed).toBe(false);
+    expect(block.displayBlock?.displayedItem).toBe(0);
+    expect(messages).toContain("Only the server owner can display untradeable items.");
   });
 });
 
