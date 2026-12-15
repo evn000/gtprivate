@@ -8,6 +8,7 @@ import { registerDialog } from "../network/dialog-handler";
 import { Variant } from "../packets/variants";
 import type { Player } from "../player";
 import { serverManager } from "../server/server-manager";
+import { tryDropEventReward } from "../events";
 import { ITEM_ID, LockPermission, TILE_ALT_MODE, TileFlags } from "../world/constants";
 import { tileFrom } from "../world/tiles";
 import type { TileData } from "../world/types";
@@ -289,6 +290,7 @@ export async function useConsumable(player: Player, world: World, item: ItemDefi
       if (player.removeItemInven(itemId, 1) <= 0) return;
       world.sendParticleEffect(FIREWORKS_EFFECT, player.state.x + 16, player.state.y);
       world.playPositioned("audio/fireworks.wav", player.netID);
+      tryDropEventReward("summerfest", player, world);
       return;
     case CONSUMABLE_ID.MEGAPHONE:
       openMegaphone(player);

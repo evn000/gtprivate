@@ -16,6 +16,7 @@ import { ActionTypes, ITEM_ID, LOCKS } from "../world/constants";
 import type { World } from "../world/world";
 import { worldManager } from "../world/world-manager";
 import { canUseCommand, commands, registerCommand, type ChatCommand } from "./registry";
+import { isEventActive, SERVER_EVENTS, setEventActive, type ServerEventId } from "../events";
 
 const ROLE_NAMES = PLAYER_ROLE_NAMES;
 
@@ -334,6 +335,36 @@ registerCommand({
     sendGoalsDialog(player);
   },
 });
+
+for (const event of Object.keys(SERVER_EVENTS) as ServerEventId[]) {
+  registerCommand({
+    name: event,
+    description: `Start, stop, or check the ${SERVER_EVENTS[event].label} event.`,
+    usage: `/${event} <on|off|status>`,
+    role: PLAYER_ROLE.OWNER,
+    cooldown: 1,
+    execute(player, args) {
+      const action = args[0]?.toLowerCase();
+      if (action === "on" || action === "off") {
+        const active = action === "on";
+        if (!setEventActive(event, active)) {
+          player.variants.sendOnConsoleMessage(`\`o${SERVER_EVENTS[event].label} is already ${active ? "active" : "inactive"}.\`\``);
+          return;
+        }
+        player.variants.sendOnConsoleMessage(`\`2${SERVER_EVENTS[event].label} ${active ? "started" : "stopped"}.\`\``);
+        return;
+      }
+
+      if (!action || action === "status") {
+        const status = isEventActive(event) ? "active" : "inactive";
+        player.variants.sendOnConsoleMessage(`\`o${SERVER_EVENTS[event].label} is currently ${status}. Usage: /${event} <on|off|status>\`\``);
+        return;
+      }
+
+      player.variants.sendOnConsoleMessage(`\`4Usage: /${event} <on|off|status>\`\``);
+    },
+  });
+}
 
 function sendFindResults(player: Player, query: string, seedsOnly: boolean): void {
   const dialog = new DialogBuilder().defaultColor().addQuickExit().addLabelWithIcon("Find the item", 6016, "big").addSpacer("small");
