@@ -2,7 +2,6 @@ import type { ItemDefinition } from "grow-items";
 import { TANK_PACKET_TYPE } from "../../../constants";
 import type { ExtendBuffer } from "../../../utils/extend-buffer";
 import { getItem, itemXp, seedIdOf } from "../../item/item-utils";
-import { addRoleXp } from "../../quests/role-quests";
 import { itemsWiki } from "../../item/item-wiki";
 import { tryDropEventReward } from "../../events";
 import { GameUpdatePacket } from "../../packets/game-packet";
@@ -37,6 +36,9 @@ export class SeedTile extends Tile {
     this.tileUpdate();
     player.addXp(itemXp(itemMeta));
     player.quests?.recordProgress?.("plant_rarity", Math.max(0, itemMeta.rarity ?? 0));
+    player.quests?.recordProgress?.("plant_trees", 1);
+    player.quests?.recordProgress?.("plant_specific", 1, itemMeta.id);
+    if ((itemMeta.rarity ?? 0) > 20) player.quests?.recordProgress?.("plant_trees_high_rarity", 1);
     return true;
   }
 
@@ -76,6 +78,8 @@ export class SeedTile extends Tile {
     player.removeItemInven(splicerSeedId, 1);
     player.sendTextBubble(`${currentSeedMeta.name} and ${item.name} have been spliced to make an \`o${resultSeedMeta.name} Tree\`0!`);
     this.world.playPositioned("audio/success.wav", player.netID);
+    if ((resultSeedMeta.rarity ?? 0) > 20) player.quests?.recordProgress?.("splice_trees", 1);
+    player.quests?.recordProgress?.("splice_rarity", Math.max(0, resultSeedMeta.rarity ?? 0));
     return true;
   }
 
@@ -90,6 +94,8 @@ export class SeedTile extends Tile {
 
       this.dropHarvestGoodies(player, seedMeta, tree);
       player.quests?.recordProgress?.("harvest_rarity", Math.max(0, seedMeta.rarity ?? 0) * tree.fruitCount);
+      player.quests?.recordProgress?.("harvest_trees", 1);
+      if ((seedMeta.rarity ?? 0) > 20) player.quests?.recordProgress?.("harvest_trees_high_rarity", 1);
       tryDropEventReward("harvest", player, this.world);
 
       this.world.broadcast(
@@ -110,7 +116,6 @@ export class SeedTile extends Tile {
       delete this.data.tree;
 
       player.addXp(itemXp(seedMeta));
-      addRoleXp(player, "farmer", this.harvestXp(seedMeta.rarity ?? 0, tree.fruitCount));
       return true;
     }
 

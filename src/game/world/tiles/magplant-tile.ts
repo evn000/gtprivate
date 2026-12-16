@@ -7,7 +7,7 @@ import { registerDialog, tileFromDialog } from "../../network/dialog-handler";
 import type { Player } from "../../player";
 import { MAX_ITEM_STACK } from "../../player/inventory";
 import { ActionTypes, BlockFlags, ITEM_ID, TileExtraTypes, TileFlags } from "../constants";
-import { bindMagplantRemote, canManageMagplant, canUseMagplantRemote, getSuckerCapacity, invalidateMagplantRemotes, isMagplantPlantable, isSuckerBlock } from "../magplant";
+import { bindMagplantRemote, canManageMagplant, canManageMagplantWrench, canUseMagplantRemote, getSuckerCapacity, invalidateMagplantRemotes, isMagplantPlantable, isSuckerBlock } from "../magplant";
 import { Tile } from "../tile";
 
 /** MAGPLANT, Gaia's Beacon, and Unstable Tesseract sucker implementation. */
@@ -66,7 +66,7 @@ export class MagplantTile extends Tile {
 
   public override async onWrench(player: Player): Promise<boolean> {
     const s = this.storage;
-    const owner = canManageMagplant(player, this.world);
+    const owner = canManageMagplantWrench(player, this.world, this.data);
     const isMag = this.data.fg === ITEM_ID.MAGPLANT;
     const title = isMag ? "MAGPLANT 5000" : this.machineTitle;
 
@@ -106,7 +106,7 @@ export class MagplantTile extends Tile {
    * Continued punches break an empty machine.
    */
   public override async onPunch(player: Player): Promise<boolean> {
-    if (!canManageMagplant(player, this.world)) {
+    if (!canManageMagplantWrench(player, this.world, this.data)) {
       player.sendTextBubble("Only the world owner can activate this!", true);
       return false;
     }
@@ -161,7 +161,7 @@ async function handleSuckerDialog(player: Player, action: any): Promise<void> {
   const s = tile.storage;
   const button = action.get("buttonClicked");
   if (button === "getplantationdevice" && block.fg === ITEM_ID.MAGPLANT) { bindMagplantRemote(player, world, block); return; }
-  if (!canManageMagplant(player, world)) return;
+  if (!canManageMagplantWrench(player, world, block)) return;
   if (action.contains("selectitem")) {
     const raw = action.get("selectitem");
     if (!/^\d+$/.test(raw)) return;
@@ -230,7 +230,7 @@ registerDialog("itemsucker_seed", handleSuckerDialog);
 
 for (const adding of [true, false]) registerDialog(adding ? "itemaddedtosucker" : "itemremovedfromsucker", async (player, action) => {
   const target = tileFromDialog(player, action);
-  if (!target || !isSuckerBlock(target.block.fg) || !canManageMagplant(player, target.world)) return;
+  if (!target || !isSuckerBlock(target.block.fg) || !canManageMagplantWrench(player, target.world, target.block)) return;
   if (action.get("buttonClicked") === "Close" || action.get("buttonClicked") === "Cancel") return;
   const tile = new MagplantTile(target.world, target.block);
   const s = tile.storage;

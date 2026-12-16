@@ -7,7 +7,6 @@ import type { Player } from "../../player";
 import { Tile } from "../tile";
 import {
   ActionTypes,
-  LockPermission,
   TileExtraTypes,
   TileFlags,
   XENO_B_DOUBLE_JUMP,
@@ -131,7 +130,7 @@ export class XenoniteTile extends Tile {
       .embed("tilex", this.data.x)
       .embed("tiley", this.data.y);
 
-    if (!(await this.world.hasTilePermission(player, this.data, LockPermission.BUILD))) {
+    if (!this.world.hasTileWrenchPermission(player, this.data)) {
       // read-only summary, like the official server shows to non-builders
       dialog.addTextBox("This crystal can either grant or block super powers for all players in your world!");
       for (const power of XENONITE_POWERS) {
@@ -178,7 +177,7 @@ registerDialog("xenonite_edit", async (player, action) => {
   const { world, block } = target;
 
   if (getItem(block.fg)?.type !== ActionTypes.XENONITE) return;
-  if (!(await world.hasTilePermission(player, block, LockPermission.BUILD))) {
+  if (!world.hasTileWrenchPermission(player, block)) {
     player.sendTextBubble("No hacking the crystal!", false);
     return;
   }

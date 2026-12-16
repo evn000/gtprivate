@@ -5,6 +5,7 @@ import { Variant } from "../packets/variants";
 import type { Player } from "../player";
 import { DEFAULT_INVENTORY_SIZE } from "../player/inventory";
 import { ActionTypes, ITEM_ID } from "../world/constants";
+import { isEventActive, SERVER_EVENTS, type ServerEventId } from "../events";
 import { productsForTab, storeProducts, StoreTab, STORE_TAB_BUTTONS, type StoreProduct } from "./store-catalog";
 
 /** Largest backpack the store upgrade can reach (16 + 38 upgrades of 10). */
@@ -19,6 +20,39 @@ const PURCHASE_SOUND = "audio/cash_register.wav";
 /** Products shown on the home tab. */
 const FEATURED_BUTTONS = ["world_lock", "small_lock", "vending_machine", "surg_pack", "deluxe_surg_pack", "fishin_pack"];
 
+const EVENT_OFFERS: ReadonlyArray<{ event: ServerEventId; name: string; itemName: string; cost: number; description: string }> = [
+  { event: "summerfest", name: "Beach Blast Bingo!", itemName: "Summer Surprise", cost: 20_000, description: "SummerFest limited offer. Grants 1 Summer Surprise." },
+  { event: "harvest", name: "Harvest Moon Blast", itemName: "Harvest Moon Blast", cost: 10_000, description: "Harvest Festival limited offer." },
+  { event: "harvest", name: "Solar Collector", itemName: "Solar Collector", cost: 8_000, description: "Harvest Festival limited offer." },
+  { event: "harvest", name: "Mooncake Magnificence", itemName: "Mooncake Magnificence", cost: 5_000, description: "Harvest Festival limited offer." },
+  { event: "harvest", name: "Offering Table", itemName: "Offering Table", cost: 5_000, description: "Harvest Festival limited offer." },
+];
+
+function activeEventProducts(): Array<{ event: ServerEventId; product: StoreProduct }> {
+  const offers: Array<{ event: ServerEventId; product: StoreProduct }> = [];
+  for (const offer of EVENT_OFFERS) {
+    if (!isEventActive(offer.event)) continue;
+    const item = [...items.meta.items.values()].find((entry) => entry.name?.toLowerCase() === offer.itemName.toLowerCase());
+    if (!item?.id) continue;
+    const button = `event_${offer.event}_${item.id}`;
+    offers.push({
+      event: offer.event,
+      product: {
+        tab: StoreTab.EVENTS,
+        button,
+        name: offer.name,
+        texture: "interface/large/store_buttons/store_buttons.rttex",
+        description: `\`2You Get:\`\` 1 ${offer.itemName}.<CR><CR>\`5Description:\`\` ${offer.description}`,
+        textureX: 0,
+        textureY: 0,
+        cost: offer.cost,
+        items: [{ id: item.id, amount: 1 }],
+      },
+    });
+  }
+  return offers;
+}
+
 const TAB_BUTTONS = `enable_tabs|1
 add_tab_button|main_menu|Home|interface/large/btn_shop.rttex||{0}|0|0|0||||-1|-1|||0|0|CustomParams:|
 add_tab_button|locks_menu|Locks And Stuff|interface/large/btn_shop.rttex||{1}|1|0|0||||-1|-1|||0|0|CustomParams:|
@@ -26,6 +60,7 @@ add_tab_button|itempack_menu|Item Packs|interface/large/btn_shop.rttex||{2}|3|0|
 add_tab_button|bigitems_menu|Awesome Items|interface/large/btn_shop.rttex||{3}|4|0|0||||-1|-1|||0|0|CustomParams:|
 add_tab_button|weather_menu|Weather Machines|interface/large/btn_shop.rttex|Tired of the same sunny sky?  We offer alternatives within...|{4}|5|0|0||||-1|-1|||0|0|CustomParams:|
 add_tab_button|token_menu|Growtoken Items|interface/large/btn_shop.rttex||{5}|2|0|0||||-1|-1|||0|0|CustomParams:|
+add_tab_button|events_menu|Events|interface/large/btn_shop.rttex||{6}|6|0|0||||-1|-1|||0|0|CustomParams:|
 `;
 
 const TAB_DESCRIPTIONS: Record<StoreTab, string> = {
@@ -35,6 +70,7 @@ const TAB_DESCRIPTIONS: Record<StoreTab, string> = {
   [StoreTab.AWESOME_ITEMS]: "`2Awesome Items!``  Select the item you'd like more info on, or BACK to go back.",
   [StoreTab.WEATHER]: "`2Weather Machines!``  Select the item you'd like more info on, or BACK to go back.",
   [StoreTab.GROWTOKENS]: "`2Spend your Growtokens!`` (You have `5{tokens}``) You earn Growtokens from Crazy Jim and Sales-Man. Select the item you'd like more info on, or BACK to go back.",
+  [StoreTab.EVENTS]: "`2Seasonal event offers``. This catalog reads the live event state, so it changes when an owner starts or ends an event.",
 };
 
 /** Number of backpack upgrades the player already bought. */
@@ -76,6 +112,27 @@ function storePage(player: Player, tab: StoreTab, selection = ""): string {
       const product = storeProducts.get(button);
       if (product) dialog.raw(productButton(player, product));
     }
+    const eventOffers = activeEventProducts();
+    if (eventOffers.length > 0) {
+      dialog.addSmallText("Limited-time event offers");
+      for (const offer of eventOffers) dialog.raw(productButton(player, offer.product));
+    }
+  } else if (tab === StoreTab.EVENTS) {
+    const activeEvents = (Object.keys(SERVER_EVENTS) as ServerEventId[]).filter(isEventActive);
+    const offers = activeEventProducts();
+    if (activeEvents.length === 0) {
+      dialog.addSmallText("No event is active right now. Event offers appear here as soon as an owner starts an event.");
+    } else {
+      for (const event of activeEvents) {
+        dialog.addSmallText(`\`2${SERVER_EVENTS[event].label} offers\`\``);
+        const eventOffers = offers.filter((offer) => offer.event === event);
+        if (eventOffers.length === 0) {
+          dialog.addSmallText("This event has gameplay rewards but no store-priced offer configured.");
+          continue;
+        }
+        for (const offer of eventOffers) dialog.raw(productButton(player, offer.product));
+      }
+    }
   } else {
     for (const product of productsForTab(tab)) {
       if (product.button === "upgrade_backpack" && backpackUpgrades(player) >= MAX_BACKPACK_UPGRADES) continue;
@@ -103,7 +160,8 @@ export function handleStoreBuy(player: Player, name: string, selection = ""): vo
     return;
   }
 
-  const product = storeProducts.get(name) ?? (name === "surgery_pack" ? storeProducts.get("surg_pack") : undefined);
+  const seasonal = activeEventProducts().find((offer) => offer.product.button === name)?.product;
+  const product = storeProducts.get(name) ?? seasonal ?? (name === "surgery_pack" ? storeProducts.get("surg_pack") : undefined);
   if (!product) return;
   purchase(player, product);
 }

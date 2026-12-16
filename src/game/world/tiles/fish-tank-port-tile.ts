@@ -7,7 +7,7 @@ import { registerDialog, tileFromDialog } from "../../network/dialog-handler";
 import { getItem } from "../../item/item-utils";
 import type { Player } from "../../player";
 import { Tile } from "../tile";
-import { ActionTypes, ITEM_ID, LockPermission, TileExtraTypes, TileFlags, TILE_ALT_MODE } from "../constants";
+import { ActionTypes, ITEM_ID, TileExtraTypes, TileFlags, TILE_ALT_MODE } from "../constants";
 import type { TileData } from "../types";
 import type { World } from "../world";
 
@@ -75,7 +75,7 @@ export class FishTankPortTile extends Tile {
   }
 
   public override async onWrench(player: Player): Promise<boolean> {
-    if (!player.isDeveloper && !(await this.world.hasTilePermission(player, this.data, LockPermission.BUILD))) {
+    if (!this.world.hasTileWrenchPermission(player, this.data)) {
       player.sendTextBubble("Only the world owner can mess with fishies!", true);
       return true;
     }
@@ -137,7 +137,7 @@ export class FishTankPortTile extends Tile {
 registerDialog("fishtank_port_dialog", async (player, action) => {
   const target = tileFromDialog(player, action);
   if (!target || target.block.fg !== ITEM_ID.FISH_TANK_PORT) return;
-  if (!player.isDeveloper && !(await target.world.hasTilePermission(player, target.block, LockPermission.BUILD))) {
+  if (!target.world.hasTileWrenchPermission(player, target.block)) {
     player.sendTextBubble("Only permitted players can manage fish here!", true);
     return;
   }

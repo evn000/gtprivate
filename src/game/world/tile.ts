@@ -4,7 +4,6 @@ import { TANK_PACKET_TYPE } from "../../constants";
 import { ExtendBuffer } from "../../utils/extend-buffer";
 import { GameUpdatePacket } from "../packets/game-packet";
 import { getItem, itemXp } from "../item/item-utils";
-import { addRoleXp } from "../quests/role-quests";
 import { getSupplyCrateDrops, isSupplyCrate } from "../item/supply-crates";
 import type { Player } from "../player";
 import type { World } from "./world";
@@ -74,10 +73,15 @@ export class Tile {
       }).parse()!,
     );
 
-    // the client takes the placed block out of its backpack on its own when
-    // it receives the tile change echo above
-    if (!this.placementSource) player.removeItemInven(itemId, 1, false);
-    return true;
+  // the client takes the placed block out of its backpack on its own when
+  // it receives the tile change echo above
+  if (!this.placementSource) player.removeItemInven(itemId, 1, false);
+  if (itemMeta.type !== ActionTypes.SEED) {
+    player.quests?.recordProgress("build_blocks", 1, itemId);
+    player.quests?.recordProgress("build_specific", 1, itemId);
+    player.quests?.recordProgress("build_rarity", Math.max(0, itemMeta.rarity ?? 0));
+  }
+  return true;
   }
 
   /**
@@ -111,8 +115,10 @@ export class Tile {
       }).parse()!,
     );
 
-    if (!this.placementSource) player.removeItemInven(itemId, 1, false);
-    return true;
+  if (!this.placementSource) player.removeItemInven(itemId, 1, false);
+  player.quests?.recordProgress("build_blocks", 1, itemId);
+  player.quests?.recordProgress("build_rarity", Math.max(0, itemMeta.rarity ?? 0));
+  return true;
   }
 
   /** The player lacks permission to build here. */
@@ -202,7 +208,6 @@ export class Tile {
         player.quests?.recordProgress?.("break_rarity", Math.max(0, destroyedItem.rarity ?? 0));
       }
     }
-    addRoleXp(player, "builder", 1);
 
     this.world.broadcast(
       GameUpdatePacket.create({

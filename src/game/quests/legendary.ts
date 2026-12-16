@@ -18,6 +18,20 @@ export type QuestObjectiveKind =
   | "fish_training"
   | "fish_weight"
   | "star_voyages"
+  | "star_tool_uses"
+  | "build_blocks"
+  | "build_rarity"
+  | "plant_trees"
+  | "harvest_trees"
+  | "splice_trees"
+  | "cook_count"
+  | "cook_quality"
+  | "splice_rarity"
+  | "plant_trees_high_rarity"
+  | "harvest_trees_high_rarity"
+  | "build_specific"
+  | "plant_specific"
+  | "cook_specific"
   | "pay_gems";
 
 export interface QuestObjective {

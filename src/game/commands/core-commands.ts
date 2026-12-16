@@ -6,6 +6,7 @@ import { items } from "../item/item-info";
 import { getItem } from "../item/item-utils";
 import { getItemInfo } from "../item/item-wiki";
 import { Variant } from "../packets/variants";
+import { MAX_LEVEL } from "../player";
 import type { Player } from "../player";
 import { serverManager } from "../server/server-manager";
 import { registerDialog } from "../network/dialog-handler";
@@ -414,16 +415,43 @@ registerCommand({
 });
 
 registerCommand({
+  name: "level",
+  description: "Set a player's level.",
+  usage: "/level <player> <1-125>",
+  role: PLAYER_ROLE.OWNER,
+  cooldown: 1,
+  async execute(player, args) {
+    const [rawTarget, rawLevel] = args;
+    if (!rawTarget || !rawLevel || !/^\d{1,3}$/.test(rawLevel)) return sendTargetUsage(player, "/level <player> <1-125>");
+    const level = Number(rawLevel);
+    if (!Number.isSafeInteger(level) || level < 1 || level > MAX_LEVEL) {
+      return player.variants.sendOnConsoleMessage(`\`4Level must be between 1 and ${MAX_LEVEL}.\`\``);
+    }
+
+    const target = await resolveTarget(rawTarget);
+    if (!target?.playerId) return player.variants.sendOnConsoleMessage(`\`4Player \`o${rawTarget}\`4 not found.\`\``);
+    if (target.online) {
+      target.online.level = level;
+      target.online.xp = 0;
+      await target.online.saveToDatabase();
+      target.online.sendCountryState();
+      target.online.variants.sendOnConsoleMessage(`\`2Your level was set to ${level}.\`\``);
+    } else {
+      await PlayerDB.updateById(target.playerId, { level, xp: 0 });
+    }
+    player.variants.sendOnConsoleMessage(`\`2Set \`w${target.name}\`2 to level ${level}.\`\``);
+  },
+});
+
+registerCommand({
   name: "goblin",
-  description: "Open the WinterFest Stuff-4-Toys donation box in GROWCH.",
+  description: "Open the Stuff-4-Toys donation drive in GROWCH.",
   usage: "/goblin",
   cooldown: 2,
   execute(player) {
     const world = player.world;
-    if (!world) return player.sendTextBubble("Enter a GROWCH world with a Stuff-4-Toys Box first.", true);
-    const box = world.data.blocks.find((block) => block.fg === 4264);
-    if (!box) return player.sendTextBubble("There is no Stuff-4-Toys Box in this world.", true);
-    openStuff4Toys(player, world, box);
+    if (!world) return player.sendTextBubble("Enter a GROWCH world during WinterFest first.", true);
+    openStuff4Toys(player, world);
   },
 });
 

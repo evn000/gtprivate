@@ -13,7 +13,7 @@ import { World } from "../src/game/world/world";
 import type { TileData } from "../src/game/world/types";
 import { Tile } from "../src/game/world/tile";
 import { MagplantTile } from "../src/game/world/tiles/magplant-tile";
-import { bindMagplantRemote, clearMagplantRemote, collectMagplantDrop, placeWithMagplantRemote, tickMagplantRemotes } from "../src/game/world/magplant";
+import { bindMagplantRemote, canManageMagplantWrench, clearMagplantRemote, collectMagplantDrop, placeWithMagplantRemote, tickMagplantRemotes } from "../src/game/world/magplant";
 
 describe("Legal Briefs auto use", () => {
   test.each([1, 2])("consumes one equipped briefs from a stack of %i on malpractice", (initial) => {
@@ -61,7 +61,9 @@ describe("MAGPLANT 5000", () => {
     const world = { name: "TEST", players: [], data: { width: 2, blocks, dropped: { uid: 0, items: [] } },
       getOwnerPlayerId: () => owner, isWorldAdmin: () => false,
       getTileAt: (x: number, y: number) => y === 0 ? blocks[x] : undefined,
-      hasTilePermission: async () => allowed, markDirty: () => {}, broadcast: () => {},
+      hasTilePermission: async () => allowed,
+      hasTileWrenchPermission: (candidate: Player) => owner === undefined || (allowed && (candidate.isDeveloper || owner === candidate.playerId)),
+      markDirty: () => {}, broadcast: () => {},
       playPositioned: () => {}, getTileOwnerName: async () => "owner",
       drop: World.prototype.drop,
     } as unknown as World;
@@ -72,11 +74,20 @@ describe("MAGPLANT 5000", () => {
       removeItemInven: (id: number, n: number) => { const taken = Math.min(n, inventory.get(id) ?? 0); inventory.set(id, (inventory.get(id) ?? 0) - taken); return taken; },
       sendInventory: () => {}, sendTextBubble: () => {}, sendPlayPositioned: () => {}, addXp: () => {},
       variants: { sendVariant: () => {}, sendOnDialogRequest: () => {} },
-      playMods: { has: () => false }, quests: {},
+      playMods: { has: () => false }, quests: { recordProgress: () => 0 },
     } as unknown as Player;
     connected.push(player);
     return { machine, target, blocks, world, player, inventory, setOwner: (id: number | undefined) => { owner = id; }, setAllowed: (value: boolean) => { allowed = value; } };
   }
+
+  test("interactive wrench controls work in ownerless worlds but stay gated in locked worlds", () => {
+    const f = fixture();
+    expect(canManageMagplantWrench(f.player, f.world, f.machine)).toBe(true);
+    f.setOwner(2);
+    expect(canManageMagplantWrench(f.player, f.world, f.machine)).toBe(false);
+    f.setOwner(undefined);
+    expect(canManageMagplantWrench(f.player, f.world, f.machine)).toBe(true);
+  });
 
   test("collects block and harvest drops, but leaves manual/reward drops on the ground", () => {
     const f = fixture();
@@ -180,18 +191,22 @@ describe("MAGPLANT 5000", () => {
     } finally { item.mockRestore(); }
   });
 
-  test("visitors need building mode active and lose remote access with the lock", () => {
+  test("visitors need building mode active and ownerless worlds keep remote access open", () => {
     const f = fixture();
     const item = spyOn(itemUtils, "getItem").mockReturnValue({ id: 2, type: ActionTypes.FOREGROUND } as ItemDefinition);
     try {
-    f.machine.magplant!.planting = false;
-    f.player.playerId = 2;
-    expect(bindMagplantRemote(f.player, f.world, f.machine)).toBe(false);
-    f.machine.magplant!.planting = true;
-    expect(bindMagplantRemote(f.player, f.world, f.machine)).toBe(true);
-    f.setOwner(undefined);
-    tickMagplantRemotes();
-    expect(f.inventory.get(ITEM_ID.MAGPLANT_REMOTE)).toBe(0);
+      f.machine.magplant!.planting = false;
+      f.player.playerId = 2;
+      expect(bindMagplantRemote(f.player, f.world, f.machine)).toBe(false);
+      f.machine.magplant!.planting = true;
+      expect(bindMagplantRemote(f.player, f.world, f.machine)).toBe(true);
+      f.setOwner(undefined);
+      tickMagplantRemotes();
+      expect(f.inventory.get(ITEM_ID.MAGPLANT_REMOTE)).toBe(1);
+      f.machine.magplant!.planting = false;
+      f.setOwner(3);
+      tickMagplantRemotes();
+      expect(f.inventory.get(ITEM_ID.MAGPLANT_REMOTE)).toBe(0);
     } finally { item.mockRestore(); }
   });
 

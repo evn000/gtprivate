@@ -36,8 +36,8 @@ function State(player: Player, tank: GameUpdatePacket, world: World): void {
   player.state.x = data.posX;
   player.state.y = data.posY;
   player.state.rotatedLeft = (data.flags & 0x10) !== 0;
-  // walking in or out of a music block's radius starts or stops its stream
-  world.syncMusic();
+  // Only the moving player needs a music-radius check; cap checks to 10 per second.
+  world.syncMusic(player);
 
   handleFishingMovement(player, world);
   tickGeiger(player);

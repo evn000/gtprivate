@@ -7,7 +7,6 @@ import { GameUpdatePacket } from "../packets/game-packet";
 import { Variant } from "../packets/variants";
 import type { Player } from "../player";
 import { MAX_ITEM_STACK } from "../player/inventory";
-import { addRoleXp } from "../quests/role-quests";
 import { LockPermission } from "../world/constants";
 import { tileFrom } from "../world/tiles";
 import type { DroppedItem, OvenData, OvenIngredient, TileData } from "../world/types";
@@ -190,7 +189,7 @@ registerDialog("grinder", async (player, action) => {
   world.playPositioned("audio/ochorus.wav", player.netID);
   player.sendTextBubble(`You ground \`w${required} ${inName}\`\` into \`2${count} ${outName}\`\`!`, true);
   player.addXp(count * 5);
-  addRoleXp(player, "cook", count);
+
 });
 
 // =============================================================================
@@ -235,7 +234,7 @@ export async function handleCuttingBoardSlice(player: Player, world: World, bloc
       world.playPositioned("audio/splat.wav", player.netID);
       player.sendTextBubble(`You sliced the \`w${sourceName}\`\` into \`21 ${outName}\`\`!`, true);
       player.addXp(5);
-      addRoleXp(player, "cook", 1);
+
       return true;
     }
   }
@@ -673,7 +672,9 @@ export function finishOvenCooking(player: Player, world: World, block: TileData)
   // XP & Role XP rewards (Player.addXp applies Eggs Benedict extra_xp and Gingerbread Cookie triple_xp mods)
   const xp = bestQuality >= 95 ? 200 : 100;
   player.addXp(xp);
-  addRoleXp(player, "cook", bestQuality >= 95 ? 20 : 10);
+  player.quests?.recordProgress("cook_count", 1);
+  player.quests?.recordProgress("cook_specific", 1, dishId);
+  if (bestQuality > 90) player.quests?.recordProgress("cook_quality", 1);
 
   // Gemonade food buff: +300 bonus gems for completing a cooking recipe
   if (player.playMods.has("gemonade")) {
@@ -687,7 +688,8 @@ export function finishOvenCooking(player: Player, world: World, block: TileData)
  * Handles oven burnout without interrupting the chef with stage notifications.
  */
 export function tickCooking(world: World): void {
-  if (world.players.length === 0) return;
+  const players = world.players;
+  if (players.length === 0) return;
   const now = Date.now();
 
   for (const block of world.data.blocks) {
@@ -700,7 +702,7 @@ export function tickCooking(world: World): void {
     oven.lastTickSec = elapsedLowSec;
 
     // Find the chef in the world (or fall back to any player in the world for the tile bubble)
-    const chef = world.players.find((p) => p.playerId === oven.chefPlayerId) ?? world.players[0];
+    const chef = players.find((p) => p.playerId === oven.chefPlayerId) ?? players[0];
 
     // Auto-burnout if left running way too long
     if (elapsedLowSec >= OVEN_BURNOUT_LOW_SEC) {

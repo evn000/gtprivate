@@ -3,7 +3,6 @@ import type { ExtendBuffer } from "../../../utils/extend-buffer";
 import { getItem } from "../../item/item-utils";
 import type { Player } from "../../player";
 import { ClothTypes } from "../../player/inventory";
-import { addRoleXp } from "../../quests/role-quests";
 import { ActionTypes, LockPermission, TileExtraTypes, TileFlags } from "../constants";
 import { Tile } from "../tile";
 
@@ -158,7 +157,6 @@ export class ProviderTile extends Tile {
     }
 
     // Role XP and Ringmaster provider objective
-    addRoleXp(player, "provider", 1);
     player.quests?.recordProgress?.("providers", 1);
 
     // Reset harvest timer

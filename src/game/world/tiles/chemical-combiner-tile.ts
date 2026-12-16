@@ -4,7 +4,6 @@ import { EXPLICIT_COMBINE_RECIPES, EZ_COOK_OVEN } from "../../cooking/cooking-co
 import { getItem } from "../../item/item-utils";
 import { itemsWiki } from "../../item/item-wiki";
 import type { Player } from "../../player";
-import { addRoleXp } from "../../quests/role-quests";
 import { LockPermission } from "../constants";
 import { Tile } from "../tile";
 import type { DroppedItem } from "../types";
@@ -168,8 +167,7 @@ export class ChemicalCombinerTile extends Tile {
 
     player.addXp(15);
     if (isEzOven) {
-      addRoleXp(player, "cook", 5);
-    }
+      }
 
     return true;
   }

@@ -113,11 +113,14 @@ export class World {
   }
 
   private musicCache: MusicSource[] | undefined;
+  private musicPlaybackCache: MusicSource[] | undefined;
   private musicStreams: Collection<number, string> = new Collection();
   private musicRelayed: Collection<number, string> = new Collection();
+  private musicSyncAt: Collection<number, number> = new Collection();
+  private worldPlayers: Collection<string, Player> = new Collection();
 
   public get players(): Player[] {
-    return serverManager.players.filter((player) => player.world === this);
+    return this.worldPlayers.toArray();
   }
 
   public get mainDoor(): TileData | undefined {
@@ -359,6 +362,7 @@ export class World {
 
   public invalidateMusic(): void {
     this.musicCache = undefined;
+    this.musicPlaybackCache = undefined;
   }
 
   private musicSources(): MusicSource[] {
@@ -391,10 +395,25 @@ export class World {
     return sources;
   }
 
-  public syncMusic(): void {
-    const sources = this.musicSources().filter((source) => !source.native);
+  private musicPlaybackSources(): MusicSource[] {
+    if (this.musicPlaybackCache !== undefined) return this.musicPlaybackCache;
+    this.musicPlaybackCache = this.musicSources().filter((source) => !source.native);
+    return this.musicPlaybackCache;
+  }
 
-    for (const player of this.players) {
+  public syncMusic(movingPlayer?: Player): void {
+    const now = Date.now();
+    if (movingPlayer) {
+      const lastCheck = this.musicSyncAt.get(movingPlayer.playerId) ?? 0;
+      if (now - lastCheck < 100) return;
+      this.musicSyncAt.set(movingPlayer.playerId, now);
+    }
+
+    const sources = this.musicPlaybackSources();
+    const players = movingPlayer ? [movingPlayer] : this.players;
+    for (const player of players) {
+      if (player.world !== this) continue;
+
       let wanted: string | undefined;
       let key: string | undefined;
       for (const source of sources) {
@@ -440,6 +459,7 @@ export class World {
     const tileY = y ?? door?.y ?? 0;
 
     player.world = this;
+    this.worldPlayers.set(player.id, player);
     player.netID = this.nextNetId++;
     player.state.world.name = this.name;
     player.state.x = tileX * 32;
@@ -497,7 +517,7 @@ export class World {
     this.syncMusicTiles(player);
     this.musicStreams.delete(player.playerId);
     this.musicRelayed.delete(player.playerId);
-    this.syncMusic();
+    this.syncMusic(player);
 
     logger.debug({ player: player.tankIDName, world: this.name, players: othersCount + 1 }, "player entered world");
   }
@@ -506,6 +526,8 @@ export class World {
     if (player.world !== this) return;
     cancelTrade(player);
     clearMagplantRemote(player);
+    this.worldPlayers.delete(player.id);
+    this.musicSyncAt.delete(player.playerId);
 
     const leftNetId = player.netID;
     const leftName = player.formattedName;
@@ -656,9 +678,10 @@ export class World {
     if (lock) return lock.ownerPlayerId === playerId || lock.adminIds.includes(playerId);
 
     const worldLockIndex = this.data.worldLockIndex;
-    if (worldLockIndex === undefined) return false;
+    if (worldLockIndex === undefined) return true;
     const worldLock = this.getTileByIndex(worldLockIndex)?.lock;
-    return worldLock !== undefined && (worldLock.ownerPlayerId === playerId || worldLock.adminIds.includes(playerId));
+    if (!worldLock) return true;
+    return worldLock.ownerPlayerId === playerId || worldLock.adminIds.includes(playerId);
   }
 
   public async hasTilePermission(player: Player, tile: TileData, permissionType: LockPermission): Promise<boolean> {

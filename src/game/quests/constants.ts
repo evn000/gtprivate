@@ -1,7 +1,6 @@
 /**
  * Data tables for the quest systems (daily quests, role quests, surgery).
- * Transcribed from the ItsKyy reference (World.h / Player.h) with the
- * GTOS-parity role xp formula (10 * (lvl^2 + 2)) requested for this port.
+ * Role names, point thresholds, and quest rules follow the official Role Up update.
  */
 
 // --- daily: crazy jim delivery ----------------------------------------------
@@ -23,8 +22,8 @@ export const CRAZY_JIM_ICON = 1486;
 
 // --- role quests -------------------------------------------------------------
 
-/** The seven role quests (including Chef). */
-export type RoleId = "surgeon" | "fishing" | "builder" | "farmer" | "provider" | "geiger" | "cook";
+/** Role Up roles (including Chef); legacy server-only tracks remain below. */
+export type RoleId = "farmer" | "builder" | "surgeon" | "fishing" | "cook" | "star_captain" | "provider" | "geiger";
 
 export interface RoleDef {
   id: RoleId;
@@ -36,6 +35,8 @@ export interface RoleDef {
   rewards: readonly number[];
   /** Stack count granted per milestone, parallel to `rewards`. */
   rewardCounts: readonly number[];
+  /** Optional non-item rewards shown for milestones whose item id is 0. */
+  rewardLabels?: readonly string[];
 }
 
 /**
@@ -54,7 +55,7 @@ export const ROLES: Readonly<Record<RoleId, RoleDef>> = {
     id: "fishing",
     name: "Fishing",
     icon: 7072,
-    rewards: [3010, 7002, 260, 3074, 5740, 3044, 1550, 3100, 5080, 3040],
+    rewards: [6902, 7002, 260, 3074, 5740, 3044, 1550, 3100, 5080, 3040],
     rewardCounts: [1, 5, 10, 1, 1, 1, 1, 1, 1, 1],
   },
   builder: {
@@ -68,7 +69,7 @@ export const ROLES: Readonly<Record<RoleId, RoleDef>> = {
     id: "farmer",
     name: "Farmer",
     icon: 7064,
-    rewards: [98, 228, 1746, 1778, 1830, 5078, 1966, 6948, 6946, 4956],
+    rewards: [6898, 228, 1746, 1778, 1830, 5078, 1966, 6948, 6946, 4956],
     rewardCounts: [1, 200, 200, 200, 1, 1, 1, 1, 1, 1],
   },
   provider: {
@@ -89,32 +90,30 @@ export const ROLES: Readonly<Record<RoleId, RoleDef>> = {
     id: "cook",
     name: "Chef",
     icon: 7076,
-    rewards: [4582, 4618, 6906, 6908, 4498, 6910, 4620, 6912, 6914, 4614],
+    rewards: [7020, 4618, 6906, 6908, 4498, 6910, 4620, 6912, 6914, 4614],
     rewardCounts: [1, 2, 10, 10, 1, 10, 1, 10, 10, 1],
+  },
+  star_captain: {
+    id: "star_captain",
+    name: "Star Captain",
+    icon: 6904,
+    rewards: [6904, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    rewardCounts: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+    rewardLabels: ["Star Captain's Hat", "Aye Aye Captain role perk", "Star voyage bonus drop unlock", "Aye Aye Captain role perk", "Star voyage bonus drop unlock", "Aye Aye Captain role perk", "Star voyage bonus drop unlock", "Aye Aye Captain role perk", "Star voyage bonus drop unlock", "Aye Aye Captain role perk"],
   },
 };
 
-/** Every role id, in goals-dialog order. */
-export const ROLE_ORDER: readonly RoleId[] = ["surgeon", "fishing", "builder", "farmer", "provider", "geiger", "cook"];
+/** Role ids retained in quest data, including legacy server-only tracks. */
+export const ROLE_IDS: readonly RoleId[] = ["farmer", "builder", "surgeon", "fishing", "cook", "star_captain", "provider", "geiger"];
 
-/** Gems granted when a role levels up (ItsKyy add_*_xp functions). */
-export const ROLE_LEVELUP_GEMS = 500;
+/** Official Role Up roles, in the order shown by /roles. */
+export const ROLE_ORDER: readonly RoleId[] = ["farmer", "builder", "surgeon", "fishing", "cook", "star_captain"];
 
-/** XP needed to advance from `level` (GTOS parity). */
+/** Points needed to advance from `level`, using each role's official progression base. */
 export function roleXpRequirement(level: number, role?: RoleId): number {
-  if (role === "fishing") {
-    return level <= 0 ? 900 : 900 * level;
-  }
-  if (role === "geiger") {
-    return level <= 0 ? 350 : 600 * level;
-  }
-  if (role === "provider") {
-    return level <= 0 ? 600 : 1300 * level;
-  }
-  if (role === "cook") {
-    return level <= 0 ? 300 : 500 * level;
-  }
-  return 10 * (level * level + 2);
+  const levelIndex = Math.max(0, Math.floor(level));
+  const base = role === "builder" || role === "cook" ? 1_500 : 1_300;
+  return base * (levelIndex + 1) ** 2;
 }
 
 /** Milestone levels with claimable rewards (levels 1..10, matching GTOS roles). */

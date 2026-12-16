@@ -10,6 +10,7 @@ export enum StoreTab {
   AWESOME_ITEMS = 3,
   WEATHER = 4,
   GROWTOKENS = 5,
+  EVENTS = 6,
 }
 
 /** Tab button id (what `buy`/`storenavigate` send) per tab. */
@@ -20,6 +21,7 @@ export const STORE_TAB_BUTTONS: Collection<string, StoreTab> = new Collection([
   ["bigitems", StoreTab.AWESOME_ITEMS],
   ["weather", StoreTab.WEATHER],
   ["token", StoreTab.GROWTOKENS],
+  ["events", StoreTab.EVENTS],
 ]);
 
 export interface StoreProduct {

@@ -3,7 +3,6 @@ import { getItem } from "../item/item-utils";
 import { GameUpdatePacket } from "../packets/game-packet";
 import type { Player } from "../player";
 import { isSunday } from "../quests/quest-state";
-import { addRoleXp } from "../quests/role-quests";
 import type { World } from "../world/world";
 
 /** Normal Geiger rewards, including the wiki's Nerd Hair prize. */
@@ -117,7 +116,6 @@ export function tickGeiger(player: Player, now = Date.now()): void {
   grantGeigerReward(player, world, rewardId);
   player.quests?.recordProgress?.("geiger", 1);
 
-  addRoleXp(player, "geiger", 10);
     player.sendTextBubble(`I found a \`2${itemName}\`\`!`, true);
     world.playPositioned("audio/getpoint.wav", player.netID);
 

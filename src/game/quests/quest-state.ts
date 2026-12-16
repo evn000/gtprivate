@@ -3,13 +3,13 @@ import { creditLegendary, LEGENDARY_START_COST, LEGENDARY_SWITCH_COST, loadLegen
 import { createRingmasterState, creditRingmaster, GOLDEN_TICKET_ID, loadRingmasterState, newRingmasterState, RINGMASTER_START_TICKETS, RING_REWARD_IDS, type RingmasterState } from "./ringmaster";
 import { getItem } from "../item/item-utils";
 import type { Player } from "../player";
-import { MALADY_MOD_FORCING, ROLE_LEVELUP_GEMS, ROLE_ORDER, ROLES, roleXpRequirement, type RoleId } from "./constants";
+import { MALADY_MOD_FORCING, ROLE_IDS, ROLE_ORDER, ROLES, roleXpRequirement, type RoleId } from "./constants";
 
 /** Persisted role quest state: xp, level and claimed milestone levels. */
 export interface RoleState {
   xp: number;
   lvl: number;
-  /** Milestone levels (5, 10, ...) whose reward was already claimed. */
+  /** Role levels whose reward was already claimed. */
   claimed: number[];
 }
 
@@ -19,13 +19,32 @@ export interface Stuff4ToysProgress {
   claimedMilestones: number[];
 }
 
+export interface ActiveRoleQuest {
+  role: RoleId;
+  kind: string;
+  target: number;
+  progress: number;
+  description: string;
+  itemId?: number;
+  itemName?: string;
+}
+
+export interface RoleQuestState {
+  day: number;
+  startedToday: number;
+  completedToday: number;
+  active: ActiveRoleQuest | null;
+}
+
 export interface QuestState {
   v: number;
   stuff4toys: Stuff4ToysProgress;
   /** Day (yyyymmdd) the Crazy Jim delivery was last completed. */
   dd: number;
-  /** Per-role xp, level and claimed milestones. */
+  /** Per-role points, level and claimed milestone rewards. */
   roles: Record<RoleId, RoleState>;
+  /** One active Role Up quest and the player's daily free/paid quest counts. */
+  roleQuest: RoleQuestState;
   /** Surgery skill 0..100, raises the tool roll chance. */
   surgerySkill: number;
   /** Successful surgeries on real patients. */
@@ -104,13 +123,13 @@ export interface SurgerySession {
 const STUFF4TOYS_MILESTONES = [[100_000, 4292], [250_000, 4286], [500_000, 4288], [1_000_000, 10500]] as const;
 
 function defaultRole(): RoleState {
-  return { xp: 0, lvl: 1, claimed: [] };
+  return { xp: 0, lvl: 0, claimed: [] };
 }
 
 function defaultState(): QuestState {
   const roles = {} as Record<RoleId, RoleState>;
-  for (const id of ROLE_ORDER) roles[id] = defaultRole();
-  return { v: 4, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, postUpdateSurgeryDone: 0, angelicHealings: 0, angelWingsAwarded: false, activeTitles: null, stuff4toys: { donatedRarity: 0, claimedMilestones: [] }, legendary: newLegendaryState(), ringmaster: newRingmasterState() };
+  for (const id of ROLE_IDS) roles[id] = defaultRole();
+  return { v: 5, dd: 0, roles, roleQuest: { day: 0, startedToday: 0, completedToday: 0, active: null }, surgerySkill: 0, surgeryDone: 0, postUpdateSurgeryDone: 0, angelicHealings: 0, angelWingsAwarded: false, activeTitles: null, stuff4toys: { donatedRarity: 0, claimedMilestones: [] }, legendary: newLegendaryState(), ringmaster: newRingmasterState() };
 }
 
 /** Today as a yyyymmdd integer, the identity of a "daily" quest. */
@@ -150,6 +169,24 @@ export class QuestController {
       this.state.legendary = loadLegendaryState(parsed.legendary);
       this.state.ringmaster = loadRingmasterState(parsed.ringmaster);
       if (typeof parsed.dd === "number") this.state.dd = parsed.dd;
+      if (parsed.roleQuest && typeof parsed.roleQuest === "object") {
+        const savedQuest = parsed.roleQuest as Partial<RoleQuestState>;
+        this.state.roleQuest.day = Number.isSafeInteger(savedQuest.day) && savedQuest.day! >= 0 ? savedQuest.day! : 0;
+        this.state.roleQuest.startedToday = Number.isSafeInteger(savedQuest.startedToday) && savedQuest.startedToday! >= 0 ? savedQuest.startedToday! : 0;
+        this.state.roleQuest.completedToday = Number.isSafeInteger(savedQuest.completedToday) && savedQuest.completedToday! >= 0 ? savedQuest.completedToday! : 0;
+        const active = savedQuest.active;
+        if (active && ROLE_IDS.includes(active.role) && typeof active.kind === "string" && Number.isSafeInteger(active.target) && active.target > 0 && Number.isSafeInteger(active.progress) && active.progress >= 0 && typeof active.description === "string") {
+          this.state.roleQuest.active = {
+            role: active.role,
+            kind: active.kind,
+            target: active.target,
+            progress: Math.min(active.progress, active.target),
+            description: active.description.slice(0, 200),
+            ...(Number.isSafeInteger(active.itemId) && active.itemId! > 0 ? { itemId: active.itemId } : {}),
+            ...(typeof active.itemName === "string" ? { itemName: active.itemName.slice(0, 100) } : {}),
+          };
+        }
+      }
       if (typeof parsed.surgerySkill === "number") this.state.surgerySkill = Math.min(Math.max(0, Math.floor(parsed.surgerySkill)), 100);
       if (typeof parsed.surgeryDone === "number") this.state.surgeryDone = Math.max(0, Math.floor(parsed.surgeryDone));
       if (typeof parsed.postUpdateSurgeryDone === "number") this.state.postUpdateSurgeryDone = Math.max(0, Math.floor(parsed.postUpdateSurgeryDone));
@@ -160,13 +197,13 @@ export class QuestController {
         this.state.gameBan = { reason: parsed.gameBan.reason.slice(0, 200), expiresAt: parsed.gameBan.expiresAt, bannedBy: parsed.gameBan.bannedBy.slice(0, 24) };
       }
       if (parsed.roles && typeof parsed.roles === "object") {
-        for (const id of ROLE_ORDER) {
+        for (const id of ROLE_IDS) {
           const role = parsed.roles[id];
           if (!role || typeof role !== "object") continue;
           const current = this.state.roles[id];
           if (typeof role.xp === "number") current.xp = Math.max(0, Math.floor(role.xp));
-          if (typeof role.lvl === "number") current.lvl = Math.max(1, Math.floor(role.lvl));
-          if (Array.isArray(role.claimed)) current.claimed = role.claimed.filter((level) => Number.isInteger(level) && level > 0);
+          if (typeof role.lvl === "number") current.lvl = Math.min(10, Math.max(0, Math.floor(role.lvl) - (parsed.v === 5 ? 0 : 1)));
+          if (Array.isArray(role.claimed)) current.claimed = role.claimed.filter((level) => Number.isInteger(level) && level > 0 && level <= 10);
         }
       }
     } catch {
@@ -202,11 +239,74 @@ export class QuestController {
     return "selected";
   }
 
-  public recordProgress(kind: QuestObjectiveKind, amount = 1): number {
+  public recordProgress(kind: QuestObjectiveKind, amount = 1, itemId?: number): number {
     const legendary = creditLegendary(this.state.legendary, kind, amount);
     const ringmaster = creditRingmaster(this.state.ringmaster, kind, amount);
-    if (legendary || ringmaster) this.player.scheduleInventorySave();
+    const roleQuest = this.recordActiveRoleQuestProgress(kind, amount, itemId);
+    if (legendary || ringmaster || roleQuest) this.player.scheduleInventorySave();
     return legendary + ringmaster;
+  }
+
+  private ensureRoleQuestDay(): void {
+    const today = todayNumber();
+    if (this.state.roleQuest.day === today) return;
+    this.state.roleQuest.day = today;
+    this.state.roleQuest.startedToday = 0;
+    this.state.roleQuest.completedToday = 0;
+    this.player.scheduleInventorySave();
+  }
+
+  public get roleQuestState(): RoleQuestState {
+    this.ensureRoleQuestDay();
+    return {
+      ...this.state.roleQuest,
+      active: this.state.roleQuest.active ? { ...this.state.roleQuest.active } : null,
+    };
+  }
+
+  public get roleQuestStartCost(): number {
+    this.ensureRoleQuestDay();
+    const ordinal = Math.max(this.state.roleQuest.startedToday, this.state.roleQuest.completedToday);
+    return ordinal === 0 ? 0 : 3_000 * ordinal * ordinal;
+  }
+
+  public startRoleQuest(role: RoleId, objective: Omit<ActiveRoleQuest, "role" | "progress">): "started" | "active" | "insufficient" | "invalid" {
+    this.ensureRoleQuestDay();
+    if (this.state.roleQuest.active) return "active";
+    if (!ROLE_ORDER.includes(role) || !Number.isSafeInteger(objective.target) || objective.target <= 0 || !objective.kind || !objective.description) return "invalid";
+    const cost = this.roleQuestStartCost;
+    if (!Number.isSafeInteger(cost) || this.player.gems < cost) return "insufficient";
+    if (cost > 0) this.player.setGems(this.player.gems - cost);
+    this.state.roleQuest.startedToday++;
+    this.state.roleQuest.active = { ...objective, role, progress: 0 };
+    this.player.scheduleInventorySave();
+    return "started";
+  }
+
+  private recordActiveRoleQuestProgress(kind: string, amount: number, itemId?: number): number {
+    const active = this.state.roleQuest.active;
+    if (!active || active.kind !== kind || !Number.isSafeInteger(amount) || amount <= 0) return 0;
+    if (active.itemId !== undefined && active.itemId !== itemId) return 0;
+    const credited = Math.min(amount, Math.max(0, active.target - active.progress));
+    if (credited > 0) active.progress += credited;
+    return credited;
+  }
+
+  public submitRoleQuestItem(itemId: number, amount: number): number {
+    const credited = this.recordActiveRoleQuestProgress("submit_item", amount, itemId);
+    if (credited) this.player.scheduleInventorySave();
+    return credited;
+  }
+
+  public claimRoleQuest(featuredRole: RoleId): (ActiveRoleQuest & { featuredFirst: boolean }) | null {
+    this.ensureRoleQuestDay();
+    const active = this.state.roleQuest.active;
+    if (!active || active.progress < active.target) return null;
+    const result = { ...active, featuredFirst: this.state.roleQuest.completedToday === 0 && active.role === featuredRole };
+    this.state.roleQuest.active = null;
+    this.state.roleQuest.completedToday++;
+    this.player.scheduleInventorySave();
+    return result;
   }
 
   public recordLegendary(kind: QuestObjectiveKind, amount = 1, itemName?: string): number {
@@ -412,13 +512,11 @@ export class QuestController {
     return this.state.roles[id];
   }
 
-  /**
-   * Grants role xp and handles level ups: +500 gems, a talk bubble, a
-   * console line and the level-up particle, like the reference servers.
-   */
+  /** Grants role points and handles level-up effects. */
   public addRoleXp(id: RoleId, amount: number): void {
-    if (amount <= 0) return;
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
     const role = this.state.roles[id];
+    if (!role || role.lvl >= 10) return;
     role.xp += amount;
 
     let required = roleXpRequirement(role.lvl, id);
@@ -428,6 +526,7 @@ export class QuestController {
       required = roleXpRequirement(role.lvl, id);
       this.announceRoleLevel(id);
     }
+    if (role.lvl >= 10) role.xp = 0;
     this.player.scheduleInventorySave();
   }
 
@@ -459,6 +558,5 @@ export class QuestController {
     } else {
       this.player.variants.sendOnConsoleMessage(message);
     }
-    this.player.addGems(ROLE_LEVELUP_GEMS);
   }
 }

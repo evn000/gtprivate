@@ -9,7 +9,7 @@ import { registerDialog, tileFromDialog } from "../../network/dialog-handler";
 import { getItem } from "../../item/item-utils";
 import type { Player } from "../../player";
 import { Tile } from "../tile";
-import { ActionTypes, ITEM_ID, LockPermission, TileExtraTypes, TileFlags, TILE_ALT_MODE } from "../constants";
+import { ActionTypes, ITEM_ID, TileExtraTypes, TileFlags, TILE_ALT_MODE } from "../constants";
 import type { TileData } from "../types";
 import type { World } from "../world";
 
@@ -237,7 +237,7 @@ export class TrainingPortTile extends Tile {
   }
 
   public override async onWrench(player: Player): Promise<boolean> {
-    if (!player.isDeveloper && !(await this.world.hasTilePermission(player, this.data, LockPermission.BUILD))) {
+    if (!this.world.hasTileWrenchPermission(player, this.data)) {
       player.sendTextBubble("Only the world owner can train fish!", true);
       return true;
     }
@@ -334,7 +334,7 @@ registerDialog("training_port_dialog", async (player, action) => {
   const target = tileFromDialog(player, action);
   if (!target || !(target.block.fg === ITEM_ID.TRAINING_PORT)) return;
 
-  if (!player.isDeveloper && !(await target.world.hasTilePermission(player, target.block, LockPermission.BUILD))) {
+  if (!target.world.hasTileWrenchPermission(player, target.block)) {
     player.sendTextBubble("Only permitted players can train fish here!", true);
     return;
   }

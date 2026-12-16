@@ -1,10 +1,13 @@
 import { DialogBuilder } from "../utils/dialog-builder";
+import { Collection } from "../utils/collection";
 import { items } from "./item/item-info";
 import { getItem } from "./item/item-utils";
 import { registerCommand } from "./commands/registry";
 import { registerDialog } from "./network/dialog-handler";
 import type { Player } from "./player";
+import { MAX_ITEM_STACK } from "./player/inventory";
 import { isEventActive } from "./events";
+import { GROWGANOTH_GUARANTEED_PAIRS } from "./growganoth-guarantees";
 
 const REWARD_TIERS: readonly { rarity: number; names: readonly string[] }[] = [
   { rarity: 1, names: ["Candy Corn"] },
@@ -39,18 +42,49 @@ interface SacrificeSession {
 const sessions = new WeakMap<Player, SacrificeSession>();
 const ticketSessions = new WeakMap<Player, { itemId?: number }>();
 
-function loadedIdByName(name: string): number | undefined {
-  return [...items.meta.items.values()].find((item) => item.name?.toLowerCase() === name.toLowerCase())?.id;
-}
-
 function sacrificeRarity(item: NonNullable<ReturnType<typeof getItem>>): number {
   const rarity = item.rarity ?? 999;
   return rarity >= 999 ? 1 : Math.max(1, rarity);
 }
 
+function normalizeItemName(name: string): string {
+  return name.toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function matchesSacrificedName(pattern: string, itemName: string): boolean {
+  const normalizedPattern = normalizeItemName(pattern);
+  if (normalizedPattern.startsWith("anysheetmusic")) {
+    return itemName.startsWith("Sheet Music:") && normalizeItemName(itemName) !== normalizeItemName("Sheet Music: Blank");
+  }
+  if (normalizedPattern.startsWith("anyweathermachine")) {
+    return itemName.startsWith("Weather Machine")
+      && normalizeItemName(itemName) !== normalizeItemName("Weather Machine - Sunny")
+      && normalizeItemName(itemName) !== normalizeItemName("Weather Machine - Stargazing");
+  }
+  return normalizedPattern === normalizeItemName(itemName);
+}
+
+function guaranteedRewardNames(sacrificedName: string): string[] {
+  return GROWGANOTH_GUARANTEED_PAIRS
+    .filter(([, sacrificed]) => matchesSacrificedName(sacrificed, sacrificedName))
+    .map(([reward]) => reward);
+}
+
+function loadedIdByName(name: string): number | undefined {
+  return [...items.meta.items.values()].find((item) => item.name && normalizeItemName(item.name) === normalizeItemName(name))?.id;
+}
+
+function guaranteedRewardIds(sacrificedName: string): { matched: boolean; ids: number[] } {
+  const names = guaranteedRewardNames(sacrificedName);
+  return {
+    matched: names.length > 0,
+    ids: [...new Set(names.map(loadedIdByName).filter((id): id is number => typeof id === "number" && id > 0 && Boolean(getItem(id))))],
+  };
+}
+
 function showSelection(player: Player): void {
   const dialog = new DialogBuilder().defaultColor().addLabelWithIcon("Growganoth Sacrifice", 1208, "big")
-    .addTextBox("Choose one item stack to sacrifice. Rewards depend on the sacrificed item's rarity and quantity; the stack is consumed.")
+    .addTextBox("Choose an item stack to sacrifice. Guaranteed Wiki exchanges return one item for each item sacrificed; other rewards depend on rarity and quantity.")
     .addSpacer("small");
   let count = 0;
   for (const [itemId, amount] of player.inventory.items) {
@@ -59,20 +93,22 @@ function showSelection(player: Player): void {
     dialog.addButtonWithIcon(`sacrifice_item_${itemId}`, itemId, `${item.name ?? `Item ${itemId}`} x${amount}`, "left", amount);
     count++;
   }
-  if (count === 0) dialog.addSmallText("You have no items with a sacrifice-eligible rarity in your backpack.");
-  dialog.addQuickExit().endDialog("growganoth_sacrifice", "Close", "");
-  player.variants.sendOnDialogRequest(dialog.str());
+  if (count === 0) dialog.addSmallText("You have no items eligible for sacrifice.");
+  player.variants.sendOnDialogRequest(dialog.addQuickExit().endDialog("growganoth_sacrifice", "Close", "").str());
 }
 
 function showAmount(player: Player, itemId: number): void {
   const item = getItem(itemId);
   const owned = player.inventory.getAmount(itemId);
   if (!item || owned <= 0) return showSelection(player);
-  const rarity = sacrificeRarity(item);
+  const guaranteed = guaranteedRewardNames(item.name ?? "");
+  const detail = guaranteed.length
+    ? `Guaranteed one-for-one reward: ${guaranteed.join(", ")}.`
+    : "A larger stack raises the rarity tier available for the reward.";
   const dialog = new DialogBuilder().defaultColor().addLabelWithIcon("Confirm Sacrifice", 1208, "big")
-    .addTextBox(`Sacrifice ${item.name ?? `Item ${itemId}`} (rarity ${rarity}) to Growganoth?`)
-    .addSmallText(`You own ${owned}. A larger stack raises the rarity tier available for the reward.`)
-    .addInputBox("sacrifice_amount", "Amount", "1", 5)
+    .addTextBox(`Sacrifice ${item.name ?? `Item ${itemId}`} (rarity ${sacrificeRarity(item)}) to Growganoth?`)
+    .addSmallText(`You own ${owned}. ${detail}`)
+    .addInputBox("sacrifice_amount", "Amount", "1", 4)
     .addButtonWithIcon("sacrifice_confirm", itemId, "Sacrifice selected stack")
     .addButton("back", "Choose a different item")
     .addQuickExit().endDialog("growganoth_sacrifice", "Close", "");
@@ -120,7 +156,28 @@ registerDialog("growganoth_sacrifice", (player, action) => {
   const amount = Number(amountRaw);
   const item = getItem(itemId);
   const owned = player.inventory.getAmount(itemId);
-  if (!item || amount > owned || !player.world || !isEventActive("halloween")) return showAmount(player, itemId);
+  if (!item || amount > owned || amount > MAX_ITEM_STACK || !player.world || !isEventActive("halloween")) return showAmount(player, itemId);
+
+  const guaranteed = guaranteedRewardIds(item.name ?? "");
+  if (guaranteed.matched) {
+    if (!guaranteed.ids.length) {
+      player.sendTextBubble("The guaranteed reward is not loaded; your items were not consumed.");
+      return showAmount(player, itemId);
+    }
+    if (player.removeItemInven(itemId, amount) !== amount) return showAmount(player, itemId);
+    const rewards: Collection<number, number> = new Collection();
+    for (let index = 0; index < amount; index++) {
+      const rewardId = guaranteed.ids[Math.floor(Math.random() * guaranteed.ids.length)]!;
+      rewards.set(rewardId, (rewards.get(rewardId) ?? 0) + 1);
+    }
+    const world = player.world;
+    for (const [rewardId, count] of rewards) world.drop(player, player.state.x + 8, player.state.y + 8, rewardId, count, { tree: true, noSimilar: true });
+    player.sendTextBubble(`Growganoth returns ${amount} guaranteed one-for-one reward${amount === 1 ? "" : "s"} for your ${item.name}.`, true);
+    player.variants.sendOnConsoleMessage(`Sacrificed ${amount} ${item.name}; guaranteed one-for-one exchange completed.`);
+    delete session.itemId;
+    return showSelection(player);
+  }
+
   const totalRarity = Math.min(101, sacrificeRarity(item) * amount);
   const candidates = rewardCandidates(totalRarity);
   if (!candidates.length) {

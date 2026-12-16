@@ -24,15 +24,20 @@ export function isSuckerBlock(itemId: number): boolean {
 interface RemoteBinding { world: World; block: TileData; state: NonNullable<TileData["magplant"]>; }
 const remotes = new Collection<Player, RemoteBinding>();
 
-/** Only the world owner and staff may configure or withdraw storage. */
+/** Only the world owner and staff may place a sucker in a locked world. */
 export function canManageMagplant(player: Player, world: World): boolean {
   return world.getOwnerPlayerId() !== undefined && (player.isDeveloper || world.getOwnerPlayerId() === player.playerId);
 }
 
+/** Lockless worlds allow their interactive machines to be managed by anyone. */
+export function canManageMagplantWrench(player: Player, world: World, block: TileData): boolean {
+  return player.isDeveloper || world.hasTileWrenchPermission(player, block);
+}
+
 /** Remote access is distinct from permission to configure storage. */
 export function canUseMagplantRemote(player: Player, world: World, block: TileData): boolean {
-  return world.getOwnerPlayerId() !== undefined && !!block.magplant && isMagplantPlantable(block.magplant.itemId)
-    && (canManageMagplant(player, world) || block.magplant.planting === true);
+  return !!block.magplant && isMagplantPlantable(block.magplant.itemId)
+    && (canManageMagplantWrench(player, world, block) || block.magplant.planting === true);
 }
 
 /** Filters remote targets through the normal placement handlers and reference rarity restrictions. */

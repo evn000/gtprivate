@@ -544,6 +544,7 @@ export class Player {
 
     this.applyPlayMods();
     this.sendClothesToWorld();
+    this.sendCharacterState();
     this.sendSfx("audio/change_clothes.wav");
     this.scheduleInventorySave();
   }

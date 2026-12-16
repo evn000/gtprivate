@@ -83,7 +83,7 @@ export class WeatherTile extends Tile {
 
   public override async onWrench(player: Player): Promise<boolean> {
     if (!this.hasSettings) return false;
-    if (!(await this.world.hasTilePermission(player, this.data, LockPermission.BUILD))) {
+    if (!this.world.hasTileWrenchPermission(player, this.data)) {
       await this.onPlaceFail(player);
       return false;
     }
@@ -200,7 +200,7 @@ registerDialog("weatherspcl", async (player, action) => {
 
   const tile = new WeatherTile(world, block);
   if (!tile.hasSettings) return;
-  if (!(await world.hasTilePermission(player, block, LockPermission.BUILD))) return;
+  if (!world.hasTileWrenchPermission(player, block)) return;
 
   const settings = tile.settings;
   if (!applySettings(player, block, settings, action)) return;

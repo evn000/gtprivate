@@ -4,7 +4,6 @@ import { getItem } from "../item/item-utils";
 import { GameUpdatePacket } from "../packets/game-packet";
 import { Variant } from "../packets/variants";
 import type { Player } from "../player";
-import { addRoleXp } from "../quests/role-quests";
 import { TileFlags } from "../world/constants";
 import type { TileData } from "../world/types";
 import type { World } from "../world/world";
@@ -589,7 +588,7 @@ function reelIn(player: Player, world: World): void {
 
   // Gem reward scales with the weight of the catch.
   const weight = isFish ? count : 1;
-  if (isFish) player.quests?.recordProgress?.("fish_weight", weight);
+  if (isFish) player.quests?.recordProgress?.("fish_weight", weight, caughtItem);
   let gems = Math.floor(Math.random() * 150) + 1;
   if (weight >= 200) gems = Math.floor(Math.random() * 900) + 1;
   else if (weight >= 150) gems = Math.floor(Math.random() * 550) + 1;
@@ -608,7 +607,6 @@ function reelIn(player: Player, world: World): void {
 
   player.addXp(fishXp);
   player.addGems(gems);
-  addRoleXp(player, "fishing", isFish ? 2 : 5);
 
   // let the prize fly from the water to the angler before it lands
   sendCatchAnimation(world, player, caughtItem, session.tileX, session.tileY);

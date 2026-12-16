@@ -16,7 +16,6 @@ import {
   type MaladyCase,
 } from "../quests/constants";
 import { isSunday } from "../quests/quest-state";
-import { addRoleXp } from "../quests/role-quests";
 import type { World } from "../world/world";
 import { rollSurgeryPrizes } from "./surgery-rewards";
 
@@ -643,7 +642,6 @@ function finishSurgery(player: Player, world: World): void {
       player.variants.sendOnConsoleMessage("`2You earned the Dr. title for completing 3,000 Angelic Healings! Manage it in Titles from your wrench menu.``");
       player.world?.refreshNameColors();
     }
-    addRoleXp(player, "surgeon", 10);
 
     let surgXp = 100;
     if (player.playMods.has("deep_fried_ice_cream")) surgXp = Math.round(surgXp * 1.5);

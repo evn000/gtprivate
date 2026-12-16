@@ -2,7 +2,7 @@ import type { ItemDefinition } from "grow-items";
 import type { ExtendBuffer } from "../../../utils/extend-buffer";
 import { getItem } from "../../item/item-utils";
 import type { Player } from "../../player";
-import { ActionTypes, LockPermission, TileFlags } from "../constants";
+import { ActionTypes, TileFlags } from "../constants";
 import { Tile } from "../tile";
 import type { TileData } from "../types";
 import type { World } from "../world";
@@ -60,7 +60,7 @@ export class GeigerChargerTile extends Tile {
 
   /** Wrench: report status, or accept a Dead Geiger Counter from the backpack. */
   public override async onWrench(player: Player): Promise<boolean> {
-    if (!(await this.world.hasTilePermission(player, this.data, LockPermission.BUILD))) {
+    if (!this.world.hasTileWrenchPermission(player, this.data)) {
       await this.onPunchFail(player);
       return false;
     }
@@ -87,7 +87,7 @@ export class GeigerChargerTile extends Tile {
   public override async onPunch(player: Player): Promise<boolean> {
     if (this.data.fg === 0) return true;
 
-    if (!(await this.world.hasTilePermission(player, this.data, LockPermission.BUILD))) {
+    if (!this.world.hasTileWrenchPermission(player, this.data)) {
       await this.onPunchFail(player);
       return false;
     }
@@ -128,7 +128,7 @@ export async function depositDeadGeiger(player: Player, world: World, block: Til
     return true;
   }
 
-  if (!(await world.hasTilePermission(player, block, LockPermission.BUILD))) {
+  if (!world.hasTileWrenchPermission(player, block)) {
     player.sendTextBubble("You don't have permission to use that charger!", true);
     return true;
   }
