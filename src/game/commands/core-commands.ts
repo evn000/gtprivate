@@ -10,6 +10,7 @@ import { serverManager } from "../server/server-manager";
 import { registerDialog } from "../network/dialog-handler";
 import { isIgnored } from "../network/social";
 import { homeWorldDialog } from "../network/home-world-dialog";
+import { requestTrade } from "../network/trade";
 import { getModerationHistory, recordModerationAction, revokeModerationActions } from "../network/moderation";
 import { questDailyDialog, sendGoalsDialog } from "../quests";
 import { ActionTypes, ITEM_ID, LOCKS } from "../world/constants";
@@ -141,6 +142,20 @@ registerCommand({
         .addSmallText(`Role: ${ROLE_NAMES[command.role ?? PLAYER_ROLE.BASIC]}`) .addQuickExit() .endDialog("help_end", "", "Ok") .str(); return player.variants.sendOnDialogRequest(dialog); }  const available = commands .toArray() .filter((command: ChatCommand) => canUseCommand(player, command)) .map((command) => `/${command.name}`)
       .sort();
     player.variants.sendOnConsoleMessage(`Available commands: ${available.join(", ")}`);
+  },
+});
+
+registerCommand({
+  name: "trade",
+  description: "Request a trade with a player in your current world.",
+  usage: "/trade <player>",
+  cooldown: 3,
+  async execute(player, args) {
+    const targetName = args[0]?.replace(/^@/, "").trim().toLowerCase();
+    if (!targetName) return player.variants.sendOnConsoleMessage("`4Usage: /trade <player>``");
+    const target = serverManager.players.find((candidate) => candidate.tankIDName.toLowerCase() === targetName);
+    if (!target) return player.variants.sendOnConsoleMessage("`4That player isn't online.``");
+    await requestTrade(player, target);
   },
 });
 

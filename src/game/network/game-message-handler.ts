@@ -16,6 +16,7 @@ import { handleChatInput } from "./chat-handler";
 import { openStore, handleStoreBuy } from "./store-handler";
 import { selfProfileDialog, otherProfileDialog } from "./profile-dialogs";
 import { openFriends } from "./social";
+import { handleTradeAccept, handleTradeCancel, handleTradeItemAdd, handleTradeItemRemove, handleTradeStarted } from "./trade";
 
 function Quit(player: Player): void {
   player.disconnect();
@@ -303,6 +304,11 @@ export const GameMessageMap: Record<string, (player: Player, action: TextParser)
   log: Ignore,
   growid: Ignore,
   friends: openFriends,
+  trade_started: handleTradeStarted,
+  trade_cancel: handleTradeCancel,
+  mod_trade: handleTradeItemAdd,
+  rem_trade: handleTradeItemRemove,
+  trade_accept: handleTradeAccept,
   getDRAnimations: Ignore,
   dialog_action: Ignore,
 };

@@ -536,6 +536,16 @@ export class VariantHandler {
     this.send(Variant.from("OnTalkBubble", netID, message, 0, stacked ? 1 : 0).parse());
   }
 
+  /** Sends one side of the native two-panel trade interface. */
+  public sendOnTradeStatus(netID: number, items: string, statusText: string, locked: string): void {
+    this.send(Variant.from("OnTradeStatus", netID, items, statusText, locked).parse());
+  }
+
+  /** Closes the native trade interface for this peer. */
+  public sendOnForceTradeEnd(): void {
+    this.send(Variant.from("OnForceTradeEnd").parse());
+  }
+
   public sendOnRemove(netID: number, playerId: number): void {
     this.send(Variant.from("OnRemove", `netID|${netID}`, `pId|${playerId}`).parse());
   }

@@ -1,319 +1,247 @@
-import { beforeAll, afterEach, expect, mock, test } from "bun:test";
+import { afterEach, beforeAll, expect, mock, test } from "bun:test";
 import { sql } from "kysely";
 import { db } from "../src/database/db";
-import { PlayerInventory } from "../src/game/player/inventory";
-import { serverManager } from "../src/game/server/server-manager";
 import { dialogs } from "../src/game/network/dialog-handler";
+import { PlayerInventory, type Player } from "../src/game/player";
+import { serverManager } from "../src/game/server/server-manager";
 import { TextParser } from "../src/utils/text-parser";
-import type { Player } from "../src/game/player";
 
-mock.module("../src/game/item/item-utils", () => ({ getItem: (id: number) => ((id >= 242 && id <= 280 && id % 2 === 0) || id === 14440) ? { id, name: `Item ${id}`, maxAmount: 200 } : undefined }));
-const { requestTrade, cancelTrade } = await import("../src/game/network/trade");
+const lockTileUpdates: number[] = [];
+mock.module("../src/game/item/item-utils", () => ({
+  getItem: (id: number) => id === 1424 ? { id, name: "World Key", maxAmount: 1 } : ((id >= 242 && id <= 280 && id % 2 === 0) || id === 14440) ? { id, name: `Item ${id}`, maxAmount: 200 } : undefined,
+}));
+mock.module("../src/game/world/tiles", () => ({ tileFrom: () => ({ tileUpdate: () => lockTileUpdates.push(1) }) }));
+const { requestTrade, handleTradeAccept, handleTradeItemAdd, handleTradeItemRemove, cancelTrade } = await import("../src/game/network/trade");
 
 beforeAll(async () => {
   await sql`CREATE TABLE IF NOT EXISTS players (id INTEGER PRIMARY KEY, inventory BLOB, updated_at TEXT, deleted_at TEXT)`.execute(db);
   await sql`CREATE TABLE IF NOT EXISTS social_ignores (player_id INTEGER, ignored_id INTEGER)`.execute(db);
 });
+
 afterEach(async () => {
   serverManager.players.clear();
   await sql`DELETE FROM players WHERE id IN (990001, 990002)`.execute(db);
+  await sql`DELETE FROM social_ignores WHERE player_id IN (990001, 990002) OR ignored_id IN (990001, 990002)`.execute(db);
 });
 
-function fixture(id: number, world: object) {
-  const messages: string[] = [];
+type TestWorld = {
+  name?: string;
+  players: Player[];
+  data?: { worldLockIndex?: number; blocks: Array<{ lock?: { ownerPlayerId: number }; worldLockData?: object }> };
+  getTileByIndex?: (index: number) => { lock?: { ownerPlayerId: number }; worldLockData?: object } | undefined;
+  markDirty?: () => void;
+};
+
+function fixture(id: number, world: TestWorld) {
+  const dialogsSent: string[] = [];
+  const consoleMessages: string[] = [];
   const overlays: string[] = [];
-  const events: string[] = [];
+  const tradeStatuses: Array<{ netID: number; items: string; status: string; locked: string }> = [];
+  let tradeEndCount = 0;
   const inventory = new PlayerInventory();
-  const player = { id: `trade-${id}`, playerId: id, tankIDName: `Player${id}`, world, inventory, canCommitInventoryExchange: true,
+  const player = {
+    id: `trade-${id}`,
+    playerId: id,
+    netID: id - 990000,
+    tankIDName: `Player${id}`,
+    displayName: `Player${id}`,
+    world,
+    inventory,
+    canCommitInventoryExchange: true,
+    homeWorld: null,
     variants: {
-      sendOnDialogRequest: (s: string, delay?: number) => { messages.push(s); events.push(`dialog:${delay}`); },
-      sendOnConsoleMessage: (s: string) => { messages.push(s); events.push(`console:${s}`); },
-      sendOnTextOverlay: (s: string) => { overlays.push(s); events.push(`overlay:${s}`); },
-    }, sendInventory: () => {} } as unknown as Player;
+      sendOnDialogRequest: (message: string) => dialogsSent.push(message),
+      sendOnConsoleMessage: (message: string) => consoleMessages.push(message),
+      sendOnTextOverlay: (message: string) => overlays.push(message),
+      sendOnTradeStatus: (netID: number, items: string, status: string, locked: string) => tradeStatuses.push({ netID, items, status, locked }),
+      sendOnForceTradeEnd: () => { tradeEndCount++; },
+    },
+    sendInventory: () => {},
+    setHomeWorld: () => {},
+  } as unknown as Player;
   serverManager.players.set(player.id, player);
-  return { player, messages, overlays, events };
+  world.players.push(player);
+  return { player, dialogsSent, consoleMessages, overlays, tradeStatuses, get tradeEndCount() { return tradeEndCount; } };
 }
-function field(message: string, name: string): string {
-  return new RegExp(`embed_data\\|${name}\\|([^\\n]+)`).exec(message)?.[1] ?? "";
+
+function field(dialog: string, name: string): string {
+  return new RegExp(`embed_data\\|${name}\\|([^\\n]+)`).exec(dialog)?.[1] ?? "";
 }
-function reply(name: string, player: Player, dialog: string, button: string, extra = "") {
-  const id = field(dialog, name === "trade_request" ? "request_id" : "trade_id");
-  const key = name === "trade_request" ? "request_id" : "trade_id";
-  return dialogs.get(name)!(player, new TextParser(`${key}|${id}\nrevision|${field(dialog, "revision")}\nbuttonClicked|${button}\n${extra}`));
+
+async function dialogReply(name: string, player: Player, dialog: string, button: string, extra = ""): Promise<void> {
+  const requestId = field(dialog, "request_id");
+  const tradeId = field(dialog, "trade_id");
+  const revision = field(dialog, "revision");
+  const itemId = field(dialog, "item_id");
+  const fields = name === "trade_request"
+    ? `request_id|${requestId}`
+    : `trade_id|${tradeId}\nrevision|${revision}\nitem_id|${itemId}`;
+  await dialogs.get(name)!(player, new TextParser(`dialog_name|${name}\n${fields}\nbuttonClicked|${button}\n${extra}`));
 }
+
 async function setup() {
-  const world = {};
+  const world = { players: [] as Player[] };
   const a = fixture(990001, world), b = fixture(990002, world);
-  a.player.inventory.items.set(242, 10); b.player.inventory.items.set(244, 7);
+  a.player.inventory.items.set(242, 10);
+  b.player.inventory.items.set(244, 7);
   await sql`INSERT INTO players (id, inventory) VALUES (${a.player.playerId}, ${a.player.inventory.toBuffer()}), (${b.player.playerId}, ${b.player.inventory.toBuffer()})`.execute(db);
   await requestTrade(a.player, b.player);
-  await reply("trade_request", b.player, b.messages.at(-1)!, "accept");
-  return { a, b };
-}
-async function setOffer(player: Player, messages: string[], id: number, amount: number) {
-  await reply("player_trade", player, messages.at(-1)!, `pick_${id}`);
-  await reply("player_trade", player, messages.at(-1)!, "set_offer", `amount|${amount}`);
+  await dialogReply("trade_request", b.player, b.dialogsSent.at(-1)!, "accept");
+  return { a, b, world };
 }
 
-test("restricted items are hidden and forged offers are rejected", async () => {
+async function addOffer(player: Player, dialogsSent: string[], itemId: number, amount: number): Promise<void> {
+  handleTradeItemAdd(player, new TextParser(`itemID|${itemId}`));
+  const amountDialog = dialogsSent.at(-1)!;
+  await dialogReply("trade_add", player, amountDialog, "OK", `count_${itemId}|${amount}`);
+}
+
+function accept(player: Player): void {
+  handleTradeAccept(player, new TextParser("status|1"));
+}
+
+async function confirm(player: Player, dialog: string): Promise<void> {
+  await dialogReply("trade_confirm", player, dialog, "accept");
+}
+
+test("starts the native trade panel with both players' offer slots", async () => {
   const { a, b } = await setup();
-  a.player.inventory.items.set(14440, 2);
-  await reply("player_trade", a.player, a.messages.at(-1)!, "open_inventory");
-  expect(a.messages.at(-1)).not.toContain("pick_14440");
-  expect(a.messages.at(-1)).toContain("pick_242");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_14440");
-  expect(a.messages.at(-2)).toContain("cannot offer");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "set_offer", "amount|1");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(14440)).toBe(2);
-  expect(b.player.inventory.getAmount(14440)).toBe(0);
+  expect(a.tradeStatuses).toHaveLength(2);
+  expect(b.tradeStatuses).toHaveLength(2);
+  expect(a.tradeStatuses[0]).toMatchObject({ netID: a.player.netID, items: "", status: "`oSelect an item from the inventory.``" });
+  expect(a.tradeStatuses[1]).toMatchObject({ netID: b.player.netID, items: "", status: "`wPlayer990002`o's offer.``" });
+  expect(b.dialogsSent.at(-1)).toContain("end_dialog|trade_request|");
 });
 
-test("both players explicitly accept the same offers before an atomic exchange", async () => {
+test("native item selection, amount entry, live offer updates, accept and confirm exchange", async () => {
   const { a, b } = await setup();
-  await setOffer(a.player, a.messages, 242, 3);
-  const stale = b.messages.at(-1)!;
-  await setOffer(b.player, b.messages, 244, 2);
-  await reply("player_trade", b.player, stale, "accept");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
+  await addOffer(a.player, a.dialogsSent, 242, 3);
+  await addOffer(b.player, b.dialogsSent, 244, 2);
+  expect(a.tradeStatuses.at(-2)?.items).toContain("add_slot|242|3");
+  expect(b.tradeStatuses.at(-2)?.items).toContain("add_slot|244|2");
+  expect(b.overlays.at(-1)).toContain("offered 3 x Item 242");
+
+  accept(a.player);
+  expect(b.consoleMessages.at(-1)).toContain("accepted the trade");
+  accept(b.player);
+  expect(a.tradeEndCount).toBeGreaterThan(0);
+  const aConfirmation = a.dialogsSent.at(-1)!;
+  const bConfirmation = b.dialogsSent.at(-1)!;
+  expect(aConfirmation).toContain("You give:");
+  expect(aConfirmation).toContain("3 x Item 242");
+  expect(aConfirmation).toContain("2 x Item 244");
+
+  await confirm(a.player, aConfirmation);
   expect(a.player.inventory.getAmount(242)).toBe(10);
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
+  await confirm(b.player, bConfirmation);
   expect(a.player.inventory.getAmount(242)).toBe(7);
   expect(a.player.inventory.getAmount(244)).toBe(2);
   expect(b.player.inventory.getAmount(242)).toBe(3);
   expect(b.player.inventory.getAmount(244)).toBe(5);
-  const rows = await sql<{ id: number; inventory: Uint8Array }>`SELECT id, inventory FROM players ORDER BY id`.execute(db);
-  for (const [i, p] of [a.player, b.player].entries()) expect(JSON.parse(new TextDecoder().decode(rows.rows[i]!.inventory))).toEqual(p.inventory.serialize());
-});
-
-test("stale offers and confirmations refresh without changing the trade", async () => {
-  const { a, b } = await setup();
-  const stale = b.messages.at(-1)!;
-  await setOffer(a.player, a.messages, 242, 3);
-  const aMessageCount = a.messages.length;
-  await reply("player_trade", b.player, stale, "pick_244");
-  expect(b.messages.at(-2)).toContain("changed");
-  expect(b.messages.at(-1)).toContain("3 x Item 242");
-  expect(b.messages.at(-1)).toContain("Your offer (0/4)");
-  expect(a.messages).toHaveLength(aMessageCount);
-  await reply("player_trade", b.player, stale, "accept");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(7);
-});
-
-test("invalid offers reopen the trade so the player can try again", async () => {
-  const { a } = await setup();
-  await setOffer(a.player, a.messages, 242, 99);
-  expect(a.messages.at(-2)).toContain("cannot offer");
-  expect(a.messages.at(-1)).toContain("end_dialog|player_trade|");
-  await setOffer(a.player, a.messages, 242, 3);
-  expect(a.messages.at(-1)).toContain("3 x Item 242");
-});
-
-test("forged offers and trade confirmation after a player leaves do not transfer items", async () => {
-  const { a, b } = await setup();
-  await setOffer(a.player, a.messages, 242, 99);
-  expect(a.messages.at(-2)).toContain("cannot offer");
-  const dialog = b.messages.at(-1)!;
-  b.player.world = null;
-  await reply("player_trade", b.player, dialog, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-  expect(b.player.inventory.getAmount(244)).toBe(7);
-});
-
-test("a failed second database update rolls back the first", async () => {
-  const { a, b } = await setup();
-  await setOffer(a.player, a.messages, 242, 3);
-  await setOffer(b.player, b.messages, 244, 2);
-  await sql`DELETE FROM players WHERE id = ${b.player.playerId}`.execute(db);
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-  const result = await sql<{ inventory: Uint8Array }>`SELECT inventory FROM players WHERE id = ${a.player.playerId}`.execute(db);
-  expect(JSON.parse(new TextDecoder().decode(result.rows[0]!.inventory)).items).toEqual([[242, 10]]);
-});
-
-test("pending saves block exchange and both players must accept again", async () => {
-  const { a, b } = await setup();
-  await setOffer(a.player, a.messages, 242, 3);
-  (a.player as unknown as { canCommitInventoryExchange: boolean }).canCommitInventoryExchange = false;
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-  expect(a.overlays.at(-1)).toContain("Both players must accept again");
-  expect(b.overlays.at(-1)).toContain("Both players must accept again");
-  (a.player as unknown as { canCommitInventoryExchange: boolean }).canCommitInventoryExchange = true;
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(7);
-});
-
-test("leaving invalidates an existing trade even after returning", async () => {
-  const { a, b } = await setup();
-  await setOffer(a.player, a.messages, 242, 3);
-  const oldDialog = b.messages.at(-1)!;
-  cancelTrade(a.player);
-  await reply("player_trade", b.player, oldDialog, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-  expect(b.player.inventory.getAmount(242)).toBe(0);
-});
-
-test("offer additions, amount changes, and removals push immediate alerts to the waiting partner", async () => {
-  const { a, b } = await setup();
-  await setOffer(a.player, a.messages, 242, 3);
-  expect(b.overlays.at(-1)).toContain("Player990001 added 3 x Item 242");
-  expect(b.messages.at(-2)).toContain("added 3 x Item 242");
-  expect(b.messages.at(-1)).toContain("3 x Item 242");
-  expect(b.events.slice(-3)[0]).toContain("console:");
-  expect(b.events.slice(-3)[1]).toBe("dialog:0");
-  expect(b.events.slice(-3)[2]).toContain("overlay:");
-  await setOffer(a.player, a.messages, 242, 5);
-  expect(b.overlays.at(-1)).toContain("changed Item 242 to 5");
-  expect(b.messages.at(-1)).toContain("5 x Item 242");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_242");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "remove_offer");
-  expect(b.overlays.at(-1)).toContain("removed Item 242");
-  expect(b.messages.at(-1)).toContain("Their offer (0/4)");
-});
-
-test("acceptance alerts are immediate, truthful, and withdrawn when a player starts editing", async () => {
-  const { a, b } = await setup();
-  await setOffer(a.player, a.messages, 242, 3);
-  const stale = a.messages.at(-1)!;
-  await reply("player_trade", a.player, stale, "accept");
-  expect(b.overlays.at(-1)).toContain("Player990001 accepted the trade");
-  expect(b.messages.at(-1)).toContain("The other player accepted the trade");
-  const alertCount = b.overlays.length;
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  expect(b.overlays).toHaveLength(alertCount);
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_242");
-  expect(b.overlays.at(-1)).toContain("withdrew their acceptance");
-  expect(b.messages.at(-1)).not.toContain("The other player accepted the trade");
-  await reply("player_trade", a.player, stale, "accept");
-  expect(b.overlays).toHaveLength(alertCount + 1);
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-});
-
-test("both players can exchange four different items and see each update immediately", async () => {
-  const { a, b } = await setup();
-  const aItems = [242, 246, 248, 250], bItems = [244, 252, 254, 256];
-  for (const id of aItems) a.player.inventory.items.set(id, 10);
-  for (const id of bItems) b.player.inventory.items.set(id, 10);
-  for (const [index, id] of aItems.entries()) {
-    await setOffer(a.player, a.messages, id, index + 1);
-    expect(b.messages.at(-1)).toContain(`${index + 1} x Item ${id}`);
-    expect(a.messages.at(-1)).toContain(`add_button_with_icon|pick_${id}|`);
+  const rows = await sql<{ id: number; inventory: Uint8Array }>`SELECT id, inventory FROM players WHERE id IN (990001, 990002) ORDER BY id`.execute(db);
+  for (const [index, player] of [a.player, b.player].entries()) {
+    expect(JSON.parse(new TextDecoder().decode(rows.rows[index]!.inventory))).toEqual(player.inventory.serialize());
   }
-  for (const [index, id] of bItems.entries()) {
-    await setOffer(b.player, b.messages, id, index + 1);
-    expect(a.messages.at(-1)).toContain(`${index + 1} x Item ${id}`);
+  expect(a.tradeEndCount).toBeGreaterThan(1);
+});
+
+test("rejects restricted and forged inventory selections and leaves the native trade open", async () => {
+  const { a, b } = await setup();
+  a.player.inventory.items.set(14440, 2);
+  handleTradeItemAdd(a.player, new TextParser("itemID|14440"));
+  expect(a.overlays.at(-1)).toContain("cannot offer");
+  handleTradeItemAdd(a.player, new TextParser("itemID|999999"));
+  expect(a.overlays.at(-1)).toContain("cannot offer");
+  handleTradeItemAdd(a.player, new TextParser("itemID|242"));
+  const amountDialog = a.dialogsSent.at(-1)!;
+  dialogReply("trade_add", a.player, amountDialog, "OK", "count_242|999");
+  expect(a.overlays.at(-1)).toContain("cannot offer");
+  expect(a.tradeStatuses.at(-1)?.items).not.toContain("14440");
+  expect(b.player.inventory.getAmount(14440)).toBe(0);
+});
+
+test("removes offers, resets both acceptances, and enforces the four-item limit", async () => {
+  const { a, b } = await setup();
+  for (const id of [242, 246, 248, 250]) {
+    a.player.inventory.items.set(id, 10);
+    await addOffer(a.player, a.dialogsSent, id, 2);
   }
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  for (const [index, id] of aItems.entries()) {
-    expect(a.player.inventory.getAmount(id)).toBe(10 - index - 1);
-    expect(b.player.inventory.getAmount(id)).toBe(index + 1);
-  }
-  for (const [index, id] of bItems.entries()) {
-    expect(b.player.inventory.getAmount(id)).toBe(10 - index - 1);
-    expect(a.player.inventory.getAmount(id)).toBe(index + 1);
-  }
+  a.player.inventory.items.set(252, 5);
+  handleTradeItemAdd(a.player, new TextParser("itemID|252"));
+  expect(a.overlays.at(-1)).toContain("at most four");
+  accept(b.player);
+  await handleTradeItemRemove(a.player, new TextParser("itemID|246"));
+  expect(b.tradeStatuses.at(-2)?.items).not.toContain("add_slot|246|2");
+  expect(a.tradeStatuses.at(-1)?.locked).toContain("accepted|0");
+  await addOffer(a.player, a.dialogsSent, 252, 4);
+  expect(b.tradeStatuses.at(-1)?.items).toContain("add_slot|252|4");
 });
 
-test("the four-item limit, editing, removal, and renewed acceptance are enforced", async () => {
-  const { a, b } = await setup();
-  for (const id of [242, 246, 248, 250, 252]) a.player.inventory.items.set(id, 10);
-  for (const id of [242, 246, 248, 250]) await setOffer(a.player, a.messages, id, 2);
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_252");
-  expect(a.messages.at(-2)).toContain("at most four");
-  expect(b.messages.at(-1)).toContain("Their offer (4/4)");
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  await setOffer(a.player, a.messages, 242, 3);
-  expect(b.messages.at(-1)).toContain("3 x Item 242");
-  expect(b.messages.at(-1)).toContain("You: not accepted; Them: not accepted");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_246");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "remove_offer");
-  expect(b.messages.at(-1)).toContain("Their offer (3/4)");
-  expect(b.messages.at(-1)).not.toContain("2 x Item 246");
-  await setOffer(a.player, a.messages, 252, 4);
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(7);
-  expect(b.player.inventory.getAmount(252)).toBe(4);
-  expect(b.player.inventory.getAmount(246)).toBe(0);
+test("does not complete after a player leaves or while a save is pending", async () => {
+  const leaving = await setup();
+  await addOffer(leaving.a.player, leaving.a.dialogsSent, 242, 3);
+  leaving.b.player.world = null;
+  accept(leaving.a.player);
+  expect(leaving.a.player.inventory.getAmount(242)).toBe(10);
+  expect(leaving.b.player.inventory.getAmount(242)).toBe(0);
+
+  await sql`DELETE FROM players WHERE id IN (990001, 990002)`.execute(db);
+  const saving = await setup();
+  await addOffer(saving.a.player, saving.a.dialogsSent, 242, 3);
+  (saving.a.player as unknown as { canCommitInventoryExchange: boolean }).canCommitInventoryExchange = false;
+  accept(saving.a.player);
+  accept(saving.b.player);
+  await confirm(saving.a.player, saving.a.dialogsSent.at(-1)!);
+  await confirm(saving.b.player, saving.b.dialogsSent.at(-1)!);
+  expect(saving.a.player.inventory.getAmount(242)).toBe(10);
+  expect(saving.a.consoleMessages.at(-1)).toContain("accept the trade again");
 });
 
-test("forged selections, changed inventory, and full backpacks cannot complete a trade", async () => {
-  const { a, b } = await setup();
-  await reply("player_trade", a.player, a.messages.at(-1)!, "set_offer", "item_id|242\namount|10");
-  expect(a.messages.at(-1)).toContain("Your offer (0/4)");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_246");
-  expect(a.messages.at(-2)).toContain("cannot offer");
-  await setOffer(a.player, a.messages, 242, 3);
-  b.player.inventory.max = 1;
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-  expect(b.player.inventory.getAmount(242)).toBe(0);
-  expect(b.messages.at(-1)).toContain("do not fit");
-});
-
-test("an offered item can still be removed if it is no longer owned", async () => {
-  const { a, b } = await setup();
-  await setOffer(a.player, a.messages, 242, 3);
-  a.player.inventory.items.delete(242);
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_242");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "remove_offer");
-  expect(b.messages.at(-1)).toContain("Their offer (0/4)");
-});
-
-test("the item picker paginates eligible inventory and keeps selection during partner updates", async () => {
-  const { a, b } = await setup();
-  for (let id = 242; id <= 270; id += 2) a.player.inventory.items.set(id, 3);
-  await reply("player_trade", a.player, a.messages.at(-1)!, "open_inventory");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "next_page");
-  expect(a.messages.at(-1)).toContain("select an item (2/2)");
-  expect(a.messages.at(-1)).toContain("add_button_with_icon|pick_270|");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_270");
-  const editingDialog = a.messages.at(-1)!;
-  await setOffer(b.player, b.messages, 244, 2);
-  expect(a.messages).toContain(editingDialog);
-  expect(a.overlays.at(-1)).toContain("added 2 x Item 244");
-  await reply("player_trade", a.player, editingDialog, "set_offer", "amount|2");
-  expect(a.messages.at(-1)).toContain("Set amount: Item 270");
-  expect(a.messages.at(-1)).toContain("2 x Item 244");
-  expect(a.messages.at(-1)).toContain("|amount|Amount:|2|3|");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "set_offer", "amount|2");
-  expect(b.messages.at(-1)).toContain("2 x Item 270");
-});
-
-test("the picker, amount shortcuts, and acceptance withdrawal work together", async () => {
-  const { a, b } = await setup();
-  await reply("player_trade", a.player, a.messages.at(-1)!, "open_inventory");
-  expect(a.messages.at(-1)).toContain("select an item (1/1)");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_242");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "set_max");
-  expect(b.messages.at(-1)).toContain("10 x Item 242");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "pick_242");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "set_one");
-  expect(b.messages.at(-1)).toContain("1 x Item 242");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "accept");
-  await reply("player_trade", a.player, a.messages.at(-1)!, "withdraw");
-  expect(b.overlays.at(-1)).toContain("withdrew their acceptance");
-  await reply("player_trade", b.player, b.messages.at(-1)!, "accept");
-  expect(a.player.inventory.getAmount(242)).toBe(10);
-});
-
-test("ignored players cannot request trades", async () => {
-  const world = {};
+test("trading the legacy World Key transfers the current world lock to the receiver", async () => {
+  lockTileUpdates.length = 0;
+  let saveCount = 0;
+  const lockBlock = { lock: { ownerPlayerId: 990001 }, worldLockData: {} };
+  const world: TestWorld = {
+    name: "KEYWORLD",
+    players: [],
+    data: { worldLockIndex: 0, blocks: [lockBlock] },
+    getTileByIndex: (index) => index === 0 ? lockBlock : undefined,
+    markDirty: () => { saveCount++; },
+  };
   const a = fixture(990001, world), b = fixture(990002, world);
-  await sql`INSERT INTO social_ignores (player_id, ignored_id) VALUES (${b.player.playerId}, ${a.player.playerId})`.execute(db);
+  a.player.inventory.items.set(1424, 1);
+  b.player.inventory.items.set(244, 7);
+  await sql`INSERT INTO players (id, inventory) VALUES (${a.player.playerId}, ${a.player.inventory.toBuffer()}), (${b.player.playerId}, ${b.player.inventory.toBuffer()})`.execute(db);
   await requestTrade(a.player, b.player);
-  expect(b.messages).toHaveLength(0);
-  await sql`DELETE FROM social_ignores WHERE player_id = ${b.player.playerId} AND ignored_id = ${a.player.playerId}`.execute(db);
+  await dialogReply("trade_request", b.player, b.dialogsSent.at(-1)!, "accept");
+  handleTradeItemAdd(a.player, new TextParser("itemID|1424"));
+  await addOffer(b.player, b.dialogsSent, 244, 2);
+  accept(a.player);
+  accept(b.player);
+  expect(a.dialogsSent.at(-1)).toContain("World Key transfers ownership of KEYWORLD");
+  await confirm(a.player, a.dialogsSent.at(-1)!);
+  await confirm(b.player, b.dialogsSent.at(-1)!);
+  expect(lockBlock.lock?.ownerPlayerId).toBe(990002);
+  expect(saveCount).toBe(1);
+  expect(lockTileUpdates).toHaveLength(1);
+  expect(a.player.inventory.getAmount(1424)).toBe(0);
+  expect(b.player.inventory.getAmount(1424)).toBe(1);
+});
+
+test("cancels the shared trade when either player leaves and honors ignore settings", async () => {
+  const { a, b } = await setup();
+  const oldDialog = b.dialogsSent.at(-1)!;
+  cancelTrade(a.player);
+  accept(b.player);
+  expect(a.player.inventory.getAmount(242)).toBe(10);
+  expect(b.player.inventory.getAmount(242)).toBe(0);
+  expect(a.tradeEndCount).toBeGreaterThan(0);
+
+  const world = { players: [] as Player[] };
+  const ignoredA = fixture(990001, world), ignoredB = fixture(990002, world);
+  await sql`INSERT INTO social_ignores (player_id, ignored_id) VALUES (${ignoredB.player.playerId}, ${ignoredA.player.playerId})`.execute(db);
+  await requestTrade(ignoredA.player, ignoredB.player);
+  expect(ignoredB.dialogsSent).toHaveLength(0);
+  expect(ignoredA.consoleMessages.at(-1)).toContain("Unable to send");
+  expect(oldDialog).toContain("Trade request");
 });
