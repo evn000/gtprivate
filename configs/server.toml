@@ -23,3 +23,13 @@
 
   # Where it stores the CDN server content.
   cdn_server_path = "growtopia/"
+  # Enable one or more legacy seasonal systems by id.
+  active_events = []
+
+[game.item_rules]
+  # Additional item ids that cannot be traded or stocked.
+  untradeable_item_ids = []
+  # Additional item ids that cannot be dropped by players.
+  undroppable_item_ids = []
+  max_trade_amount = 200
+  max_vending_price = 20000

@@ -3,14 +3,14 @@ import { randomUUID } from "node:crypto";
 import { DialogBuilder } from "../../utils/dialog-builder";
 import { logger } from "../../utils/logger";
 import { getItem } from "../item/item-utils";
-import { isRestrictedItem } from "../item/item-restrictions";
+import { getMaxTradeAmount, isRestrictedItem } from "../item/item-restrictions";
 import { PlayerInventory, type Player } from "../player";
 import { serverManager } from "../server/server-manager";
 import { registerDialog } from "./dialog-handler";
 import { isIgnored } from "./social";
 
 type Offer = { id: number; amount: number };
-type Trade = { id: string; players: [Player, Player]; offers: [Offer[], Offer[]]; selected: [number | null, number | null]; drafts: [string | null, string | null]; views: ["summary" | "inventory", "summary" | "inventory"]; pages: [number, number]; accepted: [boolean, boolean]; revision: number; expires: number };
+type Trade = { id: string; players: [Player, Player]; offers: [Offer[], Offer[]]; selected: [number | null, number | null]; drafts: [string | null, string | null]; views: ["summary" | "inventory", "summary" | "inventory"]; pages: [number, number]; accepted: [boolean, boolean]; confirmed: [boolean, boolean]; revision: number; expires: number };
 const MAX_OFFERS = 4;
 const ITEMS_PER_PAGE = 8;
 const sessions = new WeakMap<Player, Trade>();
@@ -57,8 +57,8 @@ function show(trade: Trade, onlyPlayer?: Player): void {
       const current = own.find((offer) => offer.id === selected);
       dialog.addSpacer("small")
         .addLabelWithIcon(`Set amount: ${clean(getItem(selected)?.name ?? `Item ${selected}`)}`, selected, "small")
-        .addTextBox(`You own ${player.inventory.getAmount(selected)}. Enter an amount from 1 to 200.`)
-        .addInputBox("amount", "Amount:", trade.drafts[index] ?? current?.amount ?? 1, 3)
+        .addTextBox(`You own ${player.inventory.getAmount(selected)}. Enter an amount from 1 to ${getMaxTradeAmount()}.`)
+        .addInputBox("amount", "Amount:", trade.drafts[index] ?? current?.amount ?? 1, String(getMaxTradeAmount()).length)
         .addButton("set_offer", "Save amount")
         .addButton("set_one", "Set to 1")
         .addButton("set_max", "Set to maximum owned");
@@ -130,7 +130,7 @@ registerDialog("trade_request", async (player, action) => {
   if (request.expires <= Date.now() || (request.senderEpoch !== (departures.get(request.from) ?? 0) || request.recipientEpoch !== (departures.get(player) ?? 0)) || !validPair(player, request.from) || sessions.has(player) || sessions.has(request.from)) return;
   if (await isIgnored(player.playerId, request.from.playerId) || await isIgnored(request.from.playerId, player.playerId)) return;
   if (request.expires <= Date.now() || (request.senderEpoch !== (departures.get(request.from) ?? 0) || request.recipientEpoch !== (departures.get(player) ?? 0)) || !validPair(player, request.from) || sessions.has(player) || sessions.has(request.from)) return;
-  const trade: Trade = { id: randomUUID(), players: [request.from, player], offers: [[], []], selected: [null, null], drafts: [null, null], views: ["summary", "summary"], pages: [0, 0], accepted: [false, false], revision: 0, expires: Date.now() + 300_000 };
+  const trade: Trade = { id: randomUUID(), players: [request.from, player], offers: [[], []], selected: [null, null], drafts: [null, null], views: ["summary", "summary"], pages: [0, 0], accepted: [false, false], confirmed: [false, false], revision: 0, expires: Date.now() + 300_000 };
   for (const p of trade.players) sessions.set(p, trade);
   show(trade);
 });
@@ -180,6 +180,60 @@ function commit(trade: Trade): boolean {
   return true;
 }
 
+function showFinalConfirmation(trade: Trade): void {
+  trade.players.forEach((player, index) => {
+    const own = trade.offers[index]!;
+    const theirs = trade.offers[1 - index]!;
+    const dialog = new DialogBuilder().defaultColor().embed("trade_id", trade.id).embed("revision", trade.revision)
+      .addLabel("Confirm Trade", "big")
+      .addTextBox("Review the exact exchange. The items move only after both players confirm this screen.")
+      .addSpacer("small").addLabel("You give", "small");
+    if (!own.length) dialog.addTextBox("Nothing");
+    own.forEach(({ id, amount }) => dialog.addLabelWithIcon(`${amount} x ${clean(getItem(id)?.name ?? `Item ${id}`)}`, id, "small"));
+    dialog.addSpacer("small").addLabel("You receive", "small");
+    if (!theirs.length) dialog.addTextBox("Nothing");
+    theirs.forEach(({ id, amount }) => dialog.addLabelWithIcon(`${amount} x ${clean(getItem(id)?.name ?? `Item ${id}`)}`, id, "small"));
+    if (!own.length || !theirs.length) {
+      dialog.addSpacer("small").addTextBox("Scam warning: one side gives items without receiving any. Only confirm if this is intentional.");
+    }
+    dialog.addSpacer("small").addTextBox(`Your confirmation: ${trade.confirmed[index] ? "confirmed" : "waiting"}; other player: ${trade.confirmed[1 - index] ? "confirmed" : "waiting"}.`)
+      .addButton("confirm_trade", trade.confirmed[index] ? "Confirmed" : "Confirm Exchange")
+      .addButton("review_trade", "Back to Offers")
+      .endDialog("trade_confirmation", "Close", "");
+    player.variants.sendOnDialogRequest(dialog.str(), 0);
+  });
+}
+
+registerDialog("trade_confirmation", (player, action) => {
+  const trade = sessions.get(player);
+  if (!trade || action.get("trade_id") !== trade.id || !live(trade)) return;
+  const index = trade.players.indexOf(player);
+  if (index < 0) return;
+  if (action.get("revision") !== String(trade.revision)) return show(trade, player);
+  const button = action.get("buttonClicked");
+  if (button === "review_trade" || button === "") {
+    trade.accepted = [false, false];
+    trade.confirmed = [false, false];
+    trade.revision++;
+    show(trade);
+    return;
+  }
+  if (button !== "confirm_trade" || !trade.accepted.every(Boolean) || trade.confirmed[index]) return showFinalConfirmation(trade);
+  trade.confirmed[index] = true;
+  if (trade.confirmed.every(Boolean)) {
+    if (!commit(trade)) {
+      trade.accepted = [false, false];
+      trade.confirmed = [false, false];
+      trade.revision++;
+      for (const participant of trade.players) participant.variants.sendOnConsoleMessage("`4A player is saving. Both players must review and accept the trade again.``");
+      show(trade);
+    }
+    return;
+  }
+  for (const participant of trade.players) participant.variants.sendOnConsoleMessage("`2One player confirmed. The exchange completes only after both confirm.``");
+  showFinalConfirmation(trade);
+});
+
 registerDialog("player_trade", (player, action) => {
   const trade = sessions.get(player);
   if (!trade || action.get("trade_id") !== trade.id) return;
@@ -215,6 +269,7 @@ registerDialog("player_trade", (player, action) => {
   if (button === "withdraw") {
     if (!trade.accepted[index]) return show(trade, player);
     trade.accepted[index] = false;
+    trade.confirmed = [false, false];
     trade.revision++;
     return announceChange(trade, index, `\`4${clean(player.tankIDName)} withdrew their acceptance.\`\``);
   }
@@ -234,6 +289,7 @@ registerDialog("player_trade", (player, action) => {
     trade.drafts[index] = null;
     if (trade.accepted[index]) {
       trade.accepted[index] = false;
+      trade.confirmed = [false, false];
       trade.revision++;
       return announceChange(trade, index, `\`4${clean(player.tankIDName)} withdrew their acceptance.\`\``);
     }
@@ -251,9 +307,9 @@ registerDialog("player_trade", (player, action) => {
       offers.splice(position, 1);
       description = `removed ${itemName} from the trade`;
     } else {
-      const rawAmount = button === "set_one" ? "1" : button === "set_max" ? String(Math.min(player.inventory.getAmount(id), 200)) : action.get("amount");
+      const rawAmount = button === "set_one" ? "1" : button === "set_max" ? String(Math.min(player.inventory.getAmount(id), getMaxTradeAmount())) : action.get("amount");
       const amount = Number(rawAmount);
-      if (!/^\d{1,3}$/.test(rawAmount) || !getItem(id) || isRestrictedItem(id) || amount < 1 || amount > 200 || player.inventory.getAmount(id) < amount || player.inventory.isEquipped(id) || (position < 0 && offers.length >= MAX_OFFERS)) {
+      if (!/^\d{1,8}$/.test(rawAmount) || !getItem(id) || isRestrictedItem(id) || amount < 1 || amount > getMaxTradeAmount() || player.inventory.getAmount(id) < amount || player.inventory.isEquipped(id) || (position < 0 && offers.length >= MAX_OFFERS)) {
         player.variants.sendOnConsoleMessage("`4You cannot offer that item or amount. Unequip it first.``");
         return show(trade, player);
       }
@@ -271,6 +327,7 @@ registerDialog("player_trade", (player, action) => {
     trade.drafts[index] = null;
     trade.views[index] = "summary";
     trade.accepted = [false, false];
+    trade.confirmed = [false, false];
     trade.revision++;
     return announceChange(trade, index, `\`2${clean(player.tankIDName)} ${description}.\`\``);
   }
@@ -282,14 +339,8 @@ registerDialog("player_trade", (player, action) => {
   if (trade.accepted[index]) return show(trade, player);
   trade.accepted[index] = true;
   if (trade.accepted.every(Boolean)) {
-    if (!commit(trade)) {
-      trade.accepted = [false, false];
-      trade.revision++;
-      const message = "`4A player is saving. Both players must accept again.``";
-      for (const participant of trade.players) participant.variants.sendOnConsoleMessage(message);
-      show(trade);
-      for (const participant of trade.players) participant.variants.sendOnTextOverlay(message);
-    }
+    trade.confirmed = [false, false];
+    showFinalConfirmation(trade);
   } else {
     announceChange(trade, index, `\`2${clean(player.tankIDName)} accepted the trade. Review the offers before accepting.\`\``);
   }

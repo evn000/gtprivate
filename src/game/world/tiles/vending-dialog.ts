@@ -1,16 +1,13 @@
 import type { TextParser } from "../../../utils/text-parser";
 import { registerDialog, tileFromDialog } from "../../network/dialog-handler";
 import { getItem } from "../../item/item-utils";
-import { isRestrictedItem } from "../../item/item-restrictions";
+import { getMaxVendingPrice, isRestrictedItem } from "../../item/item-restrictions";
 import type { Player } from "../../player";
 import { MAX_ITEM_STACK } from "../../player/inventory";
 import type { World } from "../world";
 import type { Vending } from "../types";
 import { ActionTypes, BlockFlags, ITEM_ID } from "../constants";
 import { BLUE_GEM_LOCK_VALUE, countWorldLocks, DIAMOND_LOCK_VALUE, VendingTile } from "./vending-tile";
-
-/** Highest price (in world locks or items) the owner may set. */
-const MAX_PRICE = 20_000;
 
 const LOCK_ITEMS: ReadonlySet<number> = new Set([ITEM_ID.WORLD_LOCK, ITEM_ID.DIAMOND_LOCK, ITEM_ID.BLUE_GEM_LOCK]);
 
@@ -154,7 +151,7 @@ function setPrice(player: Player, world: World, tile: VendingTile, action: TextP
     announce(world, player, `\`7[\`\`${player.displayName} disabled the ${itemName(tile.data.fg)}.\`7]\`\``, PRICE_CHANGE_SOUND);
     return true;
   }
-  if (price < 0 || price > MAX_PRICE) {
+  if (price < 0 || price > getMaxVendingPrice()) {
     tell(player, "Well, that's a silly price.");
     return false;
   }

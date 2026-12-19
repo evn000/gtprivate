@@ -4,6 +4,16 @@ import { constants } from "fs";
 import { join, dirname } from "path";
 import { logger } from "../utils/logger";
 
+export type SeasonalEventId =
+  | "harvest" | "farming" | "growganoth" | "valentine" | "summer" | "carnival"
+  | "winterfest" | "cinco_de_mayo" | "atlantis" | "lunar" | "super_pineapple"
+  | "surgery_day" | "geiger_day";
+
+const SEASONAL_EVENT_IDS = new Set<SeasonalEventId>([
+  "harvest", "farming", "growganoth", "valentine", "summer", "carnival", "winterfest",
+  "cinco_de_mayo", "atlantis", "lunar", "super_pineapple", "surgery_day", "geiger_day",
+]);
+
 export interface ServerConfig {
   server?:
     | {
@@ -17,6 +27,13 @@ export interface ServerConfig {
     default_cdn_server?: string | undefined;
     cdn_server?: string | undefined;
     cdn_server_path?: string | undefined;
+    active_events?: SeasonalEventId[] | undefined;
+    item_rules?: {
+      untradeable_item_ids?: number[] | undefined;
+      undroppable_item_ids?: number[] | undefined;
+      max_trade_amount?: number | undefined;
+      max_vending_price?: number | undefined;
+    } | undefined;
   };
 }
 
@@ -31,6 +48,13 @@ const DEFAULT_SERVER_CONFIG: ServerConfig = {
     default_cdn_server: "growserver-cache.netlify.app",
     cdn_server: "cdn.growserver.test",
     cdn_server_path: "growtopia/",
+    active_events: [],
+    item_rules: {
+      untradeable_item_ids: [],
+      undroppable_item_ids: [],
+      max_trade_amount: 200,
+      max_vending_price: 20_000,
+    },
   },
 };
 
@@ -59,6 +83,15 @@ const DEFAULT_TOML_CONTENT = `# GrowServer Configuration File
 
   # Where it stores the CDN server content.
   cdn_server_path = "growtopia/"
+  active_events = []
+
+[game.item_rules]
+  # Additional item ids that cannot be traded or stocked.
+  untradeable_item_ids = []
+  # Additional item ids that cannot be dropped by players.
+  undroppable_item_ids = []
+  max_trade_amount = 200
+  max_vending_price = 20000
 `;
 
 let serverConfig: ServerConfig = DEFAULT_SERVER_CONFIG;
@@ -180,6 +213,20 @@ export async function loadServerConfig(): Promise<ServerConfig> {
         ? gameObj["cdn_server_path"].trim()
         : DEFAULT_SERVER_CONFIG.game.cdn_server_path;
 
+    const activeEvents = Array.isArray(gameObj["active_events"])
+      ? [...new Set(gameObj["active_events"].filter((event): event is SeasonalEventId => typeof event === "string" && SEASONAL_EVENT_IDS.has(event as SeasonalEventId)))]
+      : [];
+    const rawItemRules = (gameObj["item_rules"] as Record<string, unknown> | undefined) ?? {};
+    const itemIds = (value: unknown): number[] => Array.isArray(value)
+      ? [...new Set(value.map(Number).filter((id) => Number.isSafeInteger(id) && id > 0 && id <= 65_535))]
+      : [];
+    const maxTradeAmount = typeof rawItemRules["max_trade_amount"] === "number"
+      ? Math.min(200, Math.max(1, Math.floor(rawItemRules["max_trade_amount"] as number)))
+      : 200;
+    const maxVendingPrice = typeof rawItemRules["max_vending_price"] === "number"
+      ? Math.min(1_000_000, Math.max(1, Math.floor(rawItemRules["max_vending_price"] as number)))
+      : 20_000;
+
     const loadedConfig: ServerConfig = {
       server: {
         host: host || "127.0.0.1",
@@ -191,6 +238,13 @@ export async function loadServerConfig(): Promise<ServerConfig> {
         default_cdn_server: defaultCdnServer,
         cdn_server: cdnServer,
         cdn_server_path: cdnServerPath,
+        active_events: activeEvents,
+        item_rules: {
+          untradeable_item_ids: itemIds(rawItemRules["untradeable_item_ids"]),
+          undroppable_item_ids: itemIds(rawItemRules["undroppable_item_ids"]),
+          max_trade_amount: maxTradeAmount,
+          max_vending_price: maxVendingPrice,
+        },
       },
     };
 

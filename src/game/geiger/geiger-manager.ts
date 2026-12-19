@@ -5,6 +5,7 @@ import type { Player } from "../player";
 import { isSunday } from "../quests/quest-state";
 import { addRoleXp } from "../quests/role-quests";
 import type { World } from "../world/world";
+import { getSeasonalRewardMultiplier } from "../seasonal-events";
 
 /** Normal Geiger rewards, including the wiki's Nerd Hair prize. */
 export const GEIGER_REWARDS: readonly number[] = [
@@ -30,7 +31,7 @@ export function rollGeigerReward(random = Math.random): number {
 
 /** Awards the prize bundle and drops any amount that cannot fit in the backpack. */
 function grantGeigerReward(player: Player, world: World, id: number): void {
-  const amount = id === 6416 ? 5 : STUFF_IDS.has(id) ? 3 : 1;
+  const amount = (id === 6416 ? 5 : STUFF_IDS.has(id) ? 3 : 1) * getSeasonalRewardMultiplier("geiger");
   const added = player.addItemInven(id, amount);
   if (added < amount) world.drop(player, player.state.x, player.state.y + 16, id, amount - added);
 }

@@ -1,3 +1,4 @@
+import { getSeasonalRewardMultiplier } from "../seasonal-events";
 import {
   SURGERY_LOOT_BASE, SURGERY_LOOT_COUNT_5, SURGERY_LOOT_COUNT_10,
   SURGERY_LOOT_JACKPOT, SURGERY_LOOT_RARE_ADD, SURGERY_LOOT_RARE_REPLACE,
@@ -20,7 +21,8 @@ export function rollSurgeryPrizes(malady: number, sunday: boolean, random = Math
   if (extra !== undefined && random() < 0.5) ids.push(extra);
   const extra2 = SURGERY_LOOT_MALADY_EXTRA2[malady];
   if (extra2 && random() < 1 / (malady === 28 ? 10 : 3)) ids.push(pick(extra2));
+  const multiplier = getSeasonalRewardMultiplier("surgery");
   return ids.map((id) => ({
-    id, amount: SURGERY_LOOT_COUNT_10.has(id) ? 10 : SURGERY_LOOT_COUNT_5.has(id) ? 5 : 1,
+    id, amount: (SURGERY_LOOT_COUNT_10.has(id) ? 10 : SURGERY_LOOT_COUNT_5.has(id) ? 5 : 1) * multiplier,
   }));
 }

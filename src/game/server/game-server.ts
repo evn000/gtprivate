@@ -15,6 +15,7 @@ import { PlayerDB, SessionDB } from "../../database/services";
 import { GameMessageMap } from "../network/game-message-handler";
 import { handleTankPacket } from "../network/tank-handler";
 import { AccountSessions } from "./account-sessions";
+import { applyLoginSanctions } from "../network/moderation";
 
 const accountSessions = new AccountSessions<Player>();
 
@@ -269,6 +270,11 @@ export class GameServer extends EventEmitter {
                 return;
               }
               player.loadFromRecord(record);
+              if (await applyLoginSanctions(player)) {
+                accountSessions.release(parsedPlayerId, player);
+                player.disconnectLater();
+                return;
+              }
             } catch (err) {
               accountSessions.release(parsedPlayerId, player);
               player.disconnectLater();

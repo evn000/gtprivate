@@ -112,17 +112,30 @@ export function deliverDailyQuest(player: Player): boolean {
     return false;
   }
 
-  if (player.inventory.getAmount(quest.item1) < quest.item1c || player.inventory.getAmount(quest.item2) < quest.item2c) {
-    player.sendTextBubble(`You still need \`w${quest.item1c} ${itemName(quest.item1)}\`\` and \`w${quest.item2c} ${itemName(quest.item2)}\`\` for Crazy Jim.`, true);
+  const requirements = quest.item1 === quest.item2
+    ? [{ id: quest.item1, amount: quest.item1c + quest.item2c }]
+    : [{ id: quest.item1, amount: quest.item1c }, { id: quest.item2, amount: quest.item2c }];
+  const missing = requirements.find(({ id, amount }) => player.inventory.getAmount(id) < amount);
+  if (missing) {
+    player.sendTextBubble(`You still need ${quest.item1c} ${itemName(quest.item1)} and ${quest.item2c} ${itemName(quest.item2)} for Crazy Jim.`, true);
     return false;
   }
 
-  player.removeItemInven(quest.item1, quest.item1c);
-  player.removeItemInven(quest.item2, quest.item2c);
+  const consumed: Array<{ id: number; amount: number }> = [];
+  for (const requirement of requirements) {
+    if (player.removeItemInven(requirement.id, requirement.amount) !== requirement.amount) {
+      for (const item of consumed) player.addItemInven(item.id, item.amount);
+      return false;
+    }
+    consumed.push(requirement);
+  }
   const gemReward = CRAZY_JIM_GEM_REWARD + (player.playMods.has("gemonade") ? 500 : 0);
   player.addGems(gemReward);
   const tokenCount = player.playMods.has("growlectables") && Math.random() < 0.25 ? 2 : 1;
-  player.addItemInven(1486, tokenCount);
+  const tokenAdded = player.addItemInven(1486, tokenCount);
+  if (tokenAdded < tokenCount && player.world) {
+    player.world.drop(player, player.state.x, player.state.y + 16, 1486, tokenCount - tokenAdded);
+  }
   player.quests.markDailyDelivered();
 
   const message = `You delivered \`w${quest.item1c} ${itemName(quest.item1)}\`\` and \`w${quest.item2c} ${itemName(quest.item2)}\`\` to Crazy Jim and got \`w${gemReward}\`\` gems and \`2${tokenCount} Growtoken${tokenCount > 1 ? "s" : ""}\`\`!`;

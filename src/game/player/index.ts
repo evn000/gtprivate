@@ -82,7 +82,8 @@ export class Player {
   private baseDisplayName = "";
   public get displayName(): string {
     const title = this.quests?.legendary.paths[5];
-    return title?.claimed || title?.rewarded ? `${this.baseDisplayName} of Legend` : this.baseDisplayName;
+    const withLegendTitle = title?.claimed || title?.rewarded ? `${this.baseDisplayName} of Legend` : this.baseDisplayName;
+    return this.quests?.godQuestComplete ? `${withLegendTitle} The God Of The Ocean` : withLegendTitle;
   }
   public set displayName(value: string) {
     this.baseDisplayName = value;

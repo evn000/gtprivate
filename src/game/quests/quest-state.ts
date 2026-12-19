@@ -22,6 +22,14 @@ export interface QuestState {
   surgerySkill: number;
   /** Successful surgeries on real patients. */
   surgeryDone: number;
+  /** Legacy Zeus delivery quest: step 0 means not started, 11 means complete. */
+  godQuestStep: number;
+  /** Progress toward the active Zeus quest step. */
+  godQuestProgress: number;
+  /** Account-bound Atlantis coins used by the legacy quest. */
+  atlantisCoins: number;
+  /** Unix milliseconds when the legacy Blarney Stone can next be claimed. */
+  blarneyNextAt: number;
   legendary: LegendaryState;
 }
 
@@ -90,7 +98,7 @@ function defaultRole(): RoleState {
 function defaultState(): QuestState {
   const roles = {} as Record<RoleId, RoleState>;
   for (const id of ROLE_ORDER) roles[id] = defaultRole();
-  return { v: 1, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, legendary: newLegendaryState() };
+  return { v: 2, dd: 0, roles, surgerySkill: 0, surgeryDone: 0, godQuestStep: 0, godQuestProgress: 0, atlantisCoins: 0, blarneyNextAt: 0, legendary: newLegendaryState() };
 }
 
 /** Today as a yyyymmdd integer, the identity of a "daily" quest. */
@@ -124,6 +132,11 @@ export class QuestController {
       if (typeof parsed.dd === "number") this.state.dd = parsed.dd;
       if (typeof parsed.surgerySkill === "number") this.state.surgerySkill = Math.min(Math.max(0, Math.floor(parsed.surgerySkill)), 100);
       if (typeof parsed.surgeryDone === "number") this.state.surgeryDone = Math.max(0, Math.floor(parsed.surgeryDone));
+      if (Number.isInteger(parsed.godQuestStep)) this.state.godQuestStep = Math.min(11, Math.max(0, parsed.godQuestStep!));
+      if (Number.isSafeInteger(parsed.godQuestProgress)) this.state.godQuestProgress = Math.max(0, Math.min(1_000_000, parsed.godQuestProgress!));
+      if (Number.isSafeInteger(parsed.atlantisCoins)) this.state.atlantisCoins = Math.max(0, Math.min(1_000_000_000, parsed.atlantisCoins!));
+      if (Number.isSafeInteger(parsed.blarneyNextAt)) this.state.blarneyNextAt = Math.max(0, parsed.blarneyNextAt!);
+      if (parsed.godQuestStep === undefined || parsed.godQuestStep === 0 || parsed.godQuestStep >= 11) this.state.godQuestProgress = 0;
       if (parsed.roles && typeof parsed.roles === "object") {
         for (const id of ROLE_ORDER) {
           const role = parsed.roles[id];
@@ -226,6 +239,77 @@ export class QuestController {
       this.announceRoleLevel(id);
     }
     this.player.scheduleInventorySave();
+  }
+
+  public get godQuestStep(): number {
+    return this.state.godQuestStep;
+  }
+
+  public get godQuestProgress(): number {
+    return this.state.godQuestProgress;
+  }
+
+  public get atlantisCoins(): number {
+    return this.state.atlantisCoins;
+  }
+
+  public get godQuestComplete(): boolean {
+    return this.state.godQuestStep === 11;
+  }
+
+  public startGodQuest(): boolean {
+    if (this.state.godQuestStep !== 0) return false;
+    this.state.godQuestStep = 1;
+    this.state.godQuestProgress = 0;
+    this.player.scheduleInventorySave();
+    return true;
+  }
+
+  public giveUpGodQuest(): boolean {
+    if (this.state.godQuestStep < 1 || this.state.godQuestStep > 10) return false;
+    this.state.godQuestStep = 0;
+    this.state.godQuestProgress = 0;
+    this.player.scheduleInventorySave();
+    return true;
+  }
+
+  public addGodQuestProgress(amount: number, requirement: number): boolean {
+    if (this.state.godQuestStep < 1 || this.state.godQuestStep > 10 || !Number.isSafeInteger(amount) || amount <= 0) return false;
+    const remaining = Math.max(0, requirement - this.state.godQuestProgress);
+    const credited = Math.min(amount, remaining);
+    if (!credited) return false;
+    this.state.godQuestProgress += credited;
+    if (this.state.godQuestProgress >= requirement) {
+      this.state.godQuestStep++;
+      this.state.godQuestProgress = 0;
+    }
+    this.player.scheduleInventorySave();
+    return true;
+  }
+
+  public addAtlantisCoins(amount: number): void {
+    if (!Number.isSafeInteger(amount) || amount <= 0) return;
+    this.state.atlantisCoins = Math.min(1_000_000_000, this.state.atlantisCoins + amount);
+    this.player.scheduleInventorySave();
+  }
+
+  public spendAtlantisCoins(amount: number): boolean {
+    if (!Number.isSafeInteger(amount) || amount <= 0 || this.state.atlantisCoins < amount) return false;
+    this.state.atlantisCoins -= amount;
+    this.player.scheduleInventorySave();
+    return true;
+  }
+
+  public get blarneyNextAt(): number {
+    return this.state.blarneyNextAt;
+  }
+
+  /** Claims the legacy Blarney Stone reward when its account cooldown is ready. */
+  public claimBlarneyStone(now = Date.now()): boolean {
+    if (this.state.blarneyNextAt > now) return false;
+    this.state.blarneyNextAt = now + 2 * 86_400_000;
+    this.player.scheduleInventorySave();
+    return true;
   }
 
   /** Marks a milestone level as claimed. */

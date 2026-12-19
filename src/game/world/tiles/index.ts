@@ -21,6 +21,7 @@ import { MagplantTile } from "./magplant-tile";
 import { EntranceTile } from "./entrance-tile";
 import { VipEntranceTile } from "./vip-entrance-tile";
 import { AntigravityTile } from "./antigravity-tile";
+import { BlarneyStoneTile } from "./blarney-stone-tile";
 import { RouletteTile } from "./roulette-tile";
 import { XenoniteTile } from "./xenonite-tile";
 import { ProviderTile } from "./provider-tile";
@@ -75,6 +76,7 @@ export const TileMap: Partial<Record<number, TileClass>> = {
 /** Tile behaviour for single items whose action type is shared with plain blocks. */
 export const TileMapByItem: Partial<Record<number, TileClass>> = {
   [ITEM_ID.ANTIGRAVITY_GENERATOR]: AntigravityTile,
+  1508: BlarneyStoneTile,
   // record players / pianos / jukeboxes share the decorative animated type,
   // so they are mapped by item: punch toggles the tune
   [ITEM_ID.MUSIC_AMPLIFIER]: MusicAmplifierTile,

@@ -12,6 +12,7 @@ import { registerDialog } from "./dialog-handler";
 import { executeCommand } from "../commands/registry";
 import { requestFriend, toggleIgnore, openReport } from "./social";
 import { requestTrade } from "./trade";
+import { openGuildCenter } from "./guild";
 
 /** Buttons of the wrench menu that open one of the client's RML pages. */
 const RML_PAGES: Record<string, string> = {
@@ -59,6 +60,8 @@ export function selfProfileDialog(player: Player): string {
     .addSpacer("small")
     .addButton("daily_quests", "`2Daily Quests``")
     .addButton("role_goals", "`2Goals``")
+    .addButton("guild_center", "`2Guild Center``")
+    .addButton("legacy_god_quest", "`2Zeus Quest``")
     .addTextBox(`\`oTime played: \`w${formatDuration(player.playtime)}\`\``)
     .addTextBox(`\`oPlaying since: \`w${since}\`\` (\`w${player.accountAgeDays}\`\` ${player.accountAgeDays === 1 ? "day" : "days"} ago)\`\``)
     .addSpacer("small")
@@ -84,7 +87,11 @@ export function otherProfileDialog(target: Player, viewer?: Player): string {
       .addButton("world_pull", "`2Pull``")
       .addButton("world_kick", "`4Kick``")
       .addButton("world_ban", "`4World Ban (1 hour)``");
-    if (viewer.isModerator) dialog.addButton("staff_mute", "`4Mute (10 minutes)``");
+    if (viewer.isModerator) {
+      dialog.addButton("staff_mute", "`4Mute (10 minutes)``");
+      dialog.addButton("staff_serverban", "`4Server Ban (1 day)``");
+      dialog.addButton("staff_history", "`5Moderation History``");
+    }
   }
   dialog.addSpacer("small")
     .addButton("trade", "`wTrade``")
@@ -107,11 +114,21 @@ registerDialog("popup", async (player, action) => {
   const target = player.world?.players.find((other) => other.netID === targetNetId);
 
   // Quick shortcuts are only present in the player's own wrench popup.
-  if (["home_world", "daily_quests", "role_goals", "my_worlds"].includes(button) && targetNetId !== player.netID) return;
+  if (["home_world", "daily_quests", "role_goals", "guild_center", "legacy_god_quest", "my_worlds"].includes(button) && targetNetId !== player.netID) return;
   switch (button) {
     case "staff_mute": {
       if (!target || target === player || !Number.isSafeInteger(target.playerId) || target.playerId <= 0) return;
       await executeCommand(player, `mute #${target.playerId} 10m`);
+      return;
+    }
+    case "staff_serverban": {
+      if (!target || target === player || !Number.isSafeInteger(target.playerId) || target.playerId <= 0) return;
+      await executeCommand(player, `serverban #${target.playerId} 1d`);
+      return;
+    }
+    case "staff_history": {
+      if (!target || !Number.isSafeInteger(target.playerId) || target.playerId <= 0) return;
+      await executeCommand(player, `modhistory #${target.playerId}`);
       return;
     }
     case "world_pull":
@@ -127,6 +144,14 @@ registerDialog("popup", async (player, action) => {
     }
     case "role_goals": {
       sendGoalsDialog(player);
+      return;
+    }
+    case "guild_center": {
+      await openGuildCenter(player);
+      return;
+    }
+    case "legacy_god_quest": {
+      await executeCommand(player, "godquest");
       return;
     }
     case "my_worlds": {

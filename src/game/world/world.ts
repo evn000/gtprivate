@@ -4,6 +4,7 @@ import { ExtendBuffer } from "../../utils/extend-buffer";
 import { logger } from "../../utils/logger";
 import { Collection } from "../../utils/collection";
 import { clearMagplantRemote, collectMagplantDrop } from "./magplant";
+import { getSeasonalRewardMultiplier } from "../seasonal-events";
 import { cancelTrade } from "../network/trade";
 import { PlayerDB } from "../../database/services/player-db";
 import { GameUpdatePacket } from "../packets/game-packet";
@@ -522,6 +523,7 @@ export class World {
   }
 
   public drop(player: Player, x: number, y: number, id: number, amount: number, { tree, noSimilar, origin }: DropOptions = {}): void {
+    if (origin === "harvest") amount *= getSeasonalRewardMultiplier("harvest");
     if (origin === "block" || origin === "harvest") amount = collectMagplantDrop(this, id, amount, { x, y });
     if (amount <= 0) return;
     const tank = GameUpdatePacket.create({

@@ -10,6 +10,7 @@ import { serverManager } from "../server/server-manager";
 import { registerDialog } from "../network/dialog-handler";
 import { isIgnored } from "../network/social";
 import { homeWorldDialog } from "../network/home-world-dialog";
+import { getModerationHistory, recordModerationAction, revokeModerationActions } from "../network/moderation";
 import { questDailyDialog, sendGoalsDialog } from "../quests";
 import { ActionTypes, ITEM_ID, LOCKS } from "../world/constants";
 import type { World } from "../world/world";
@@ -518,7 +519,7 @@ registerCommand({
 
 registerCommand({
   name: "mute",
-  description: "Mute a player for a specified duration.",
+  description: "Persistently mute a player for a specified duration.",
   usage: "/mute <player> <duration> <reason>",
   role: PLAYER_ROLE.MODERATOR,
   cooldown: 2,
@@ -538,38 +539,36 @@ registerCommand({
       return player.variants.sendOnConsoleMessage("`4You cannot mute a staff member of equal or higher rank.``");
     }
 
-    const reason = reasonParts.join(" ").trim() || "No reason specified";
+    const reason = reasonParts.join(" ").replace(/[|`\r\n\x00-\x1f]/g, " ").trim().slice(0, 240) || "No reason specified";
     const expiresAt = Date.now() + durationMs;
-    const label = formatDuration(durationMs);
-
-    if (target.online) {
-      target.online.mute(expiresAt, reason);
-      target.online.variants.sendOnConsoleMessage("`4You have been muted for `w" + label + "`4. Reason: `w" + reason + "`4.``");
-    } else {
-      player.setOfflineMute(target.playerId, expiresAt, reason);
-    }
-
-    player.variants.sendOnConsoleMessage("`2Muted `w" + target.name + "`2 for `w" + label + "`2 (`o" + reason + "`2).``");
+    await recordModerationAction(target.playerId, player.playerId, "mute", reason, expiresAt);
+    const online = serverManager.players.find((candidate) => candidate.playerId === target.playerId);
+    online?.mute(expiresAt, reason);
+    online?.variants.sendOnConsoleMessage("`4You have been muted for `w" + formatDuration(durationMs) + "`4. Reason: `w" + reason + "`4.``");
+    player.variants.sendOnConsoleMessage("`2Muted `w" + target.name + "`2 for `w" + formatDuration(durationMs) + "`2 (`o" + reason + "`2).``");
   },
 });
 
 registerCommand({
   name: "warn",
-  description: "Send an official warning to an online player.",
+  description: "Record and deliver an official player warning.",
   usage: "/warn <player> <reason>",
   role: PLAYER_ROLE.MODERATOR,
   cooldown: 2,
   async execute(player, args) {
     const [rawTarget, ...reasonParts] = args;
-    const reason = reasonParts.join(" ").replace(/[`|\r\n]/g, "").trim().slice(0, 200);
+    const reason = reasonParts.join(" ").replace(/[|`\r\n\x00-\x1f]/g, " ").trim().slice(0, 200);
     if (!rawTarget || !reason) return sendTargetUsage(player, "/warn <player> <reason>");
     const target = await resolveTarget(rawTarget);
-    if (!target?.online || target.playerId === player.playerId) return player.variants.sendOnConsoleMessage("`4Choose another online player.``");
-    if (playerRoleRank(target.online.role) >= playerRoleRank(player.role)) return player.variants.sendOnConsoleMessage("`4You cannot warn staff of equal or higher rank.``");
-    const dialog = new DialogBuilder().defaultColor().addLabelWithIcon("Official Warning", ITEM_ID.WRENCH, "big")
-      .addTextBox(reason).addQuickExit().endDialog("warning_end", "", "OK").str();
-    target.online.variants.sendOnDialogRequest(dialog);
-    player.variants.sendOnConsoleMessage("`2Warning sent to `w" + target.online.displayName + "``.");
+    if (!target?.playerId || target.playerId === player.playerId) return player.variants.sendOnConsoleMessage("`4Choose another player.``");
+    if (playerRoleRank(target.online?.role ?? target.role ?? PLAYER_ROLE.BASIC) >= playerRoleRank(player.role)) return player.variants.sendOnConsoleMessage("`4You cannot warn staff of equal or higher rank.``");
+    await recordModerationAction(target.playerId, player.playerId, "warning", reason, null);
+    if (target.online) {
+      const dialog = new DialogBuilder().defaultColor().addLabelWithIcon("Official Warning", ITEM_ID.WRENCH, "big")
+        .addTextBox(reason).addQuickExit().endDialog("warning_end", "", "OK").str();
+      target.online.variants.sendOnDialogRequest(dialog);
+    }
+    player.variants.sendOnConsoleMessage("`2Warning recorded for `w" + target.name + "``.");
   },
 });
 
@@ -589,16 +588,84 @@ registerCommand({
       return player.variants.sendOnConsoleMessage("`4You cannot unmute this staff member.``");
     }
 
-    if (target.online) {
-      target.online.unmute();
-      target.online.variants.sendOnConsoleMessage("`2You have been unmuted.``");
-    } else {
-      player.clearOfflineMute(target.playerId);
-    }
-
-    player.variants.sendOnConsoleMessage("`2Unmuted `w" + target.name + "`2.``");
+    const revoked = await revokeModerationActions(target.playerId, player.playerId, "mute");
+    const online = serverManager.players.find((candidate) => candidate.playerId === target.playerId);
+    online?.unmute();
+    if (online) online.variants.sendOnConsoleMessage("`2You have been unmuted.``");
+    player.variants.sendOnConsoleMessage(revoked ? "`2Unmuted `w" + target.name + "`2.``" : "`4That player has no active mute.``");
   },
 });
+
+registerCommand({
+  name: "serverban",
+  description: "Ban a player from the server.",
+  usage: "/serverban <player> <duration|perm> [reason]",
+  role: PLAYER_ROLE.MODERATOR,
+  cooldown: 3,
+  async execute(player, args) {
+    const [rawTarget, rawDuration, ...reasonParts] = args;
+    const permanent = rawDuration?.toLowerCase() === "perm" || rawDuration?.toLowerCase() === "permanent";
+    const durationMs = permanent ? null : parseDurationMs(rawDuration);
+    if (!rawTarget || (!permanent && !durationMs)) return sendTargetUsage(player, "/serverban <player> <duration: 30s|10m|2h|1d, max 30d|perm> [reason]");
+    const target = await resolveTarget(rawTarget);
+    if (!target?.playerId || target.playerId === player.playerId) return player.variants.sendOnConsoleMessage("`4Choose another player.``");
+    const targetRole = target.online?.role ?? target.role ?? PLAYER_ROLE.BASIC;
+    if (playerRoleRank(targetRole) >= playerRoleRank(player.role)) return player.variants.sendOnConsoleMessage("`4You cannot ban staff of equal or higher rank.``");
+    const reason = reasonParts.join(" ").replace(/[|`\r\n\x00-\x1f]/g, " ").trim().slice(0, 240) || "No reason specified";
+    const expiresAt = durationMs === null ? null : Date.now() + durationMs;
+    await recordModerationAction(target.playerId, player.playerId, "server_ban", reason, expiresAt);
+    const online = serverManager.players.find((candidate) => candidate.playerId === target.playerId);
+    if (online) {
+      online.variants.sendOnConsoleMessage(`\`4Your account was banned ${permanent ? "permanently" : `for ${formatDuration(durationMs!)}`}. Reason: \`w${reason}\`4.\`\``);
+      online.disconnectLater();
+    }
+    const durationLabel = permanent ? "permanently" : `for ${formatDuration(durationMs!)}`;
+    player.variants.sendOnConsoleMessage(`\`2Banned ${target.name} ${durationLabel}.\`\``);
+  },
+});
+
+registerCommand({
+  name: "serverunban",
+  description: "Revoke active server bans for a player.",
+  usage: "/serverunban <player>",
+  role: PLAYER_ROLE.MODERATOR,
+  cooldown: 2,
+  async execute(player, args) {
+    const rawTarget = args[0];
+    if (!rawTarget) return sendTargetUsage(player, "/serverunban <player>");
+    const target = await resolveTarget(rawTarget);
+    if (!target?.playerId || target.playerId === player.playerId) return player.variants.sendOnConsoleMessage("`4Choose another player.``");
+    const targetRole = target.online?.role ?? target.role ?? PLAYER_ROLE.BASIC;
+    if (playerRoleRank(targetRole) >= playerRoleRank(player.role)) return player.variants.sendOnConsoleMessage("`4You cannot unban staff of equal or higher rank.``");
+    const revoked = await revokeModerationActions(target.playerId, player.playerId, "server_ban");
+    player.variants.sendOnConsoleMessage(revoked ? `\`2Server ban revoked for ${target.name}.\`\`` : `\`4${target.name} has no active server ban.\`\``);
+  },
+});
+
+registerCommand({
+  name: "modhistory",
+  description: "View recent moderation actions for a player.",
+  usage: "/modhistory <player>",
+  role: PLAYER_ROLE.MODERATOR,
+  cooldown: 2,
+  async execute(player, args) {
+    const rawTarget = args[0];
+    if (!rawTarget) return sendTargetUsage(player, "/modhistory <player>");
+    const target = await resolveTarget(rawTarget);
+    if (!target?.playerId) return player.variants.sendOnConsoleMessage("`4Player not found.``");
+    const history = await getModerationHistory(target.playerId);
+    const dialog = new DialogBuilder().defaultColor().addLabel(`Moderation History: ${target.name}`, "big").addSpacer("small");
+    if (!history.length) dialog.addTextBox("No recorded moderation actions.");
+    for (const entry of history) {
+      const status = entry.action === "warning" ? "recorded" : entry.revoked_at ? "revoked" : entry.expires_at && entry.expires_at <= Date.now() ? "expired" : "active";
+      const when = new Date(entry.created_at).toISOString().replace("T", " ").slice(0, 19);
+      dialog.addTextBox(`${entry.action} — ${status} — ${when} — ${entry.reason}`);
+    }
+    player.variants.sendOnDialogRequest(dialog.addQuickExit().endDialog("modhistory_end", "Close", "").str());
+  },
+});
+
+registerDialog("modhistory_end", () => {});
 
 registerCommand({
   name: "ban",
